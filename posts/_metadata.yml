@@ -1,4 +1,5 @@
 # Apply to all posts under posts/
 freeze: true
 title-block-banner: true
-author: "Guohao Lu"
+author: "卢国豪"
+lang: zh

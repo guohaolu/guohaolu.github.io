@@ -1,0 +1,142 @@
+<script>
+(() => {
+  const mapExact = {
+    "Categories": "分类",
+    "Order By": "排序",
+    "Filter": "筛选",
+    "All": "全部",
+    "Default": "默认",
+    "Oldest": "最早优先",
+    "Newest": "最新优先",
+    "Title": "标题",
+    "Date": "日期",
+    "Author": "作者",
+    "Description": "摘要",
+    "No matching items": "没有匹配的文章",
+  };
+
+  const months = {
+    Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6,
+    Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
+  };
+
+  const enDate = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s+(\d{4})$/;
+
+  const toZhDate = (text) => {
+    const m = text.trim().match(enDate);
+    if (!m) return null;
+    return `${m[3]}年${months[m[1]]}月${Number(m[2])}日`;
+  };
+
+  const replaceText = (el) => {
+    if (!el) return;
+    const raw = (el.textContent || "").trim();
+    if (mapExact[raw]) {
+      el.textContent = mapExact[raw];
+      return;
+    }
+
+    const allCount = raw.match(/^All\s*(\(\d+\))$/i);
+    if (allCount) {
+      el.textContent = `全部 ${allCount[1]}`;
+    }
+  };
+
+  const localizeDates = (root) => {
+    root.querySelectorAll(
+      ".listing-date, .listing-item .metadata, .quarto-title-meta-contents"
+    ).forEach((el) => {
+      el.childNodes.forEach((node) => {
+        if (node.nodeType !== Node.TEXT_NODE) return;
+        const zh = toZhDate(node.textContent || "");
+        if (zh) node.textContent = (node.textContent || "").replace(enDate, zh);
+      });
+
+      if (el.childNodes.length === 1 && el.firstChild?.nodeType === Node.TEXT_NODE) {
+        const zh = toZhDate(el.textContent || "");
+        if (zh) el.textContent = zh;
+      }
+    });
+  };
+
+  const unlockCategorySidebar = () => {
+    const sidebar = document.getElementById("quarto-margin-sidebar");
+    if (!sidebar) return;
+
+    const unlock = (el) => {
+      el.style.setProperty("position", "relative", "important");
+      el.style.setProperty("top", "auto", "important");
+      el.style.setProperty("bottom", "auto", "important");
+      el.style.setProperty("height", "auto", "important");
+      el.style.setProperty("max-height", "none", "important");
+      el.style.setProperty("transform", "none", "important");
+    };
+
+    unlock(sidebar);
+    sidebar.querySelectorAll(".sidebar, .margin-sidebar, .quarto-listing-category").forEach(unlock);
+  };
+
+  const hideSort = () => {
+    document.querySelectorAll(".quarto-listing-sort, #listing-listing-sort").forEach((el) => {
+      el.style.setProperty("display", "none", "important");
+      const wrap = el.closest(".input-group, .listing-actions-group > div");
+      if (wrap && wrap.querySelector(".quarto-listing-filter") == null) {
+        // keep group if it also hosts filter
+      }
+    });
+  };
+
+  const ensureDefaultCategoryActive = () => {
+    const cats = document.querySelectorAll(".quarto-listing-category .category");
+    if (!cats.length) return;
+    if ([...cats].some((c) => c.classList.contains("active"))) return;
+    const all = document.querySelector('.quarto-listing-category .category[data-category=""]');
+    if (all) all.classList.add("active");
+  };
+
+  const localize = () => {
+    hideSort();
+    unlockCategorySidebar();
+    ensureDefaultCategoryActive();
+
+    document.querySelectorAll(".quarto-listing-category-title").forEach(replaceText);
+
+    document.querySelectorAll(".quarto-listing-category .category").forEach((el) => {
+      const label = el.childNodes[0];
+      if (label && label.nodeType === Node.TEXT_NODE) {
+        const t = label.textContent.trim();
+        if (/^All$/i.test(t)) label.textContent = "全部";
+      }
+      replaceText(el);
+    });
+
+    document.querySelectorAll(".quarto-listing-filter input").forEach((el) => {
+      const ph = (el.placeholder || "").trim();
+      if (!ph || /^filter$/i.test(ph) || /^筛选$/i.test(ph)) {
+        el.placeholder = "筛选文章…";
+      }
+    });
+
+    document.querySelectorAll(".listing-no-matching").forEach((el) => {
+      if (/no matching/i.test(el.textContent || "")) {
+        el.textContent = "没有匹配的文章";
+      }
+    });
+
+    localizeDates(document);
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", localize);
+  } else {
+    localize();
+  }
+
+  window.addEventListener("quarto-listing-loaded", localize);
+  window.addEventListener("scroll", unlockCategorySidebar, { passive: true });
+  window.addEventListener("resize", unlockCategorySidebar);
+  setTimeout(localize, 50);
+  setTimeout(localize, 400);
+  setTimeout(unlockCategorySidebar, 800);
+})();
+</script>
