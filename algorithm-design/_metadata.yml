@@ -1,0 +1,5 @@
+# Apply to all posts under algorithm-design/
+freeze: true
+title-block-banner: true
+author: "Guohao Lu"
+categories: ["算法设计"]

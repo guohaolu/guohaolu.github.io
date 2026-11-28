@@ -1,22 +1,16 @@
 ---
-title: "卢国豪的博客"
-subtitle: "技术笔记、代码实验与 Jupyter 实践"
+title: "博客"
 listing:
   contents: posts
   feed: true
   sort: "date desc"
   type: default
   categories: true
-  sort-ui: false
-  filter-ui: true
-  date-format: "YYYY[年]M[月]D[日]"
-  image-height: 140px
-  max-description-length: 140
-  field-display-names:
-    title: "标题"
-    date: "日期"
-    author: "作者"
-    description: "摘要"
+  filter-ui: false
+  fields: [title, description, categories, date]
+  date-format: "YYYY-MM-DD"
 page-layout: full
-title-block-banner: true
+title-block-style: none
 ---
+
+技术笔记、代码实验与 Jupyter 实践。

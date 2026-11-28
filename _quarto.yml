@@ -5,27 +5,36 @@ project:
     - assets/**/*
 
 lang: zh
+language:
+  toc-title-document: "目录"
+  toc-title-website: "目录"
+  search-text-placeholder: "搜索"
+
 
 website:
-  title: "卢国豪"
-  description: "技术笔记、代码实验与 Jupyter 实践"
+  title: "Guohao Lu"
+  description: "技术、代码与笔记"
   site-url: https://guohaolu.github.io
-  favicon: profile.jpg
   navbar:
-    background: dark
     left:
       - href: index.qmd
         text: 博客
       - about.qmd
+      - href: algorithm-design/index.qmd
+        text: 算法设计
+      - href: finance/index.qmd
+        text: 理财
     right:
       - icon: github
         href: https://github.com/guohaolu
         aria-label: GitHub
   page-footer:
-    left: "© 卢国豪"
+    left: "© Guohao Lu"
+    center: "技术、代码与笔记"
     right:
       - icon: github
         href: https://github.com/guohaolu
+  back-to-top-navigation: true
   search:
     location: navbar
     type: overlay
@@ -33,37 +42,16 @@ website:
 format:
   html:
     theme:
-      light: flatly
-      dark: darkly
+      light: [flatly, theme-light.scss]
+      dark: [darkly, theme-dark.scss]
     css: styles.css
     toc: true
-    toc-title: 目录
+    date-format: "YYYY-MM-DD"
     code-copy: true
     code-overflow: wrap
     html-math-method: katex
     link-external-newwindow: true
-    include-in-header: includes/fonts.html
-    include-after-body: includes/zh-ui.html
-
-language:
-  title-block-author-single: "作者"
-  title-block-published: "发布于"
-  toc-title-document: "目录"
-  toc-title-website: "本页目录"
-  search-text-placeholder: "搜索文章…"
-  search-label: "搜索"
-  listing-page-order-by: "排序"
-  listing-page-order-by-default: "默认"
-  listing-page-order-by-date-asc: "最早优先"
-  listing-page-order-by-date-desc: "最新优先"
-  listing-page-field-date: "日期"
-  listing-page-field-title: "标题"
-  listing-page-field-description: "摘要"
-  listing-page-field-author: "作者"
-  listing-page-field-categories: "分类"
-  listing-page-category-all: "全部"
-  listing-page-no-matches: "没有匹配的文章"
-  listing-page-filter: "筛选文章…"
+    include-after-body: assets/site.html
 
 execute:
   freeze: auto

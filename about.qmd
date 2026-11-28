@@ -1,14 +1,13 @@
 ---
 title: "关于"
-about:
-  template: jolla
-  image: profile.jpg
-  links:
-    - icon: github
-      text: GitHub
-      href: https://github.com/guohaolu
 ---
 
-你好，我是 **卢国豪**（Guohao Lu）。
+你好，我是 **Guohao Lu**。
 
 这里用 [Quarto](https://quarto.org/) 写博客：支持 Markdown、数学公式、代码执行，以及直接从 Jupyter Notebook 发布文章。
+
+## 栏目
+
+- [博客](index.qmd)：技术笔记、代码实验与 Jupyter 实践
+- [算法设计](algorithm-design/index.qmd)：Kleinberg 与 Tardos《Algorithm Design》研读
+- [理财](finance/index.qmd)：投资理财笔记

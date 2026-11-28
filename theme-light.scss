@@ -1,0 +1,26 @@
+/*-- scss:defaults --*/
+$white: #f6f4ef;
+$body-bg: #f6f4ef;
+$body-color: #1c1917;
+$headings-color: #1c1917;
+$link-color: #0f766e;
+$link-hover-color: #115e59;
+$primary: #0f766e;
+$navbar-bg: #f6f4ef;
+$navbar-fg: #44403c;
+$navbar-hl: #0f766e;
+$footer-bg: #f6f4ef;
+$footer-fg: #78716c;
+$font-family-sans-serif: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+$font-size-base: 1.05rem;
+$line-height-base: 1.75;
+$headings-font-weight: 640;
+$border-radius: 0.6rem;
+$code-color: #9f1239;
+$input-border-color: #e5e0d6;
+$input-focus-border-color: #0f766e;
+
+/*-- scss:rules --*/
+.navbar {
+  box-shadow: none;
+}

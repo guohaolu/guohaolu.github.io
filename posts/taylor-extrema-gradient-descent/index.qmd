@@ -1,8 +1,8 @@
 ---
-title: "Taylor 展开、极值与梯度下降：一条线串起来"
+title: "梯度下降：从一元微积分到深度学习中的参数优化"
 date: "2026-10-24"
-categories: [数学, 微积分, 深度学习]
-description: "从《简明微积分》3.3 的 Taylor 与极值出发，用公式与几何图说明它们与梯度下降、局部最优点的联系。"
+categories: [深度学习, 微积分, 优化]
+description: "以梯度下降为主线，从龚昇《简明微积分》的一元展开与极值，过渡到多元梯度与 Hessian，再对照 Bishop《Deep Learning》第 7 章的误差曲面、批量/随机梯度下降与学习率。"
 ---
 
 ```{python}
@@ -21,11 +21,9 @@ from matplotlib.lines import Line2D
 
 warnings.filterwarnings("ignore")
 
-# 显式加载 Windows 中文字体，避免标题/图例变成方框
 _font_files = [
-    Path(r"C:\Windows\Fonts\msyh.ttc"),      # Microsoft YaHei
-    Path(r"C:\Windows\Fonts\simhei.ttf"),    # SimHei
-    Path(r"C:\Windows\Fonts\msyhbd.ttc"),
+    Path(r"C:\Windows\Fonts\msyh.ttc"),
+    Path(r"C:\Windows\Fonts\simhei.ttf"),
 ]
 _cjk_path = next((p for p in _font_files if p.exists()), None)
 if _cjk_path is not None:
@@ -34,73 +32,165 @@ if _cjk_path is not None:
     plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["font.sans-serif"] = [_cjk_name, "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
-# 中文标题不要夹杂 $...$，避免 mathtext 抢字体
 plt.rcParams["mathtext.fontset"] = "dejavusans"
 ```
 
-读龚昇《简明微积分》第 3.3 节时，书上先讲 **Taylor 展开**，再讲 **极值**。深度学习里天天用的 **梯度下降**，本质上就是这两件事的高维版本：用局部近似决定怎么走，用导数为零刻画「走到了没有」。
+深度学习训练的核心动作，几乎总可以写成同一句话：**在参数空间中，沿着误差函数下降最快的方向迈出一小步，并反复迭代。** 这个算法就是 **梯度下降**（gradient descent），亦称最速下降。
 
-本文用一元函数把这条线画清楚，再自然过渡到多元 loss。
+本文以梯度下降为主线：先用一元微积分说明「为何可以沿导数方向走」，再升到多元权重空间中的梯度与局部二次近似，最后对照 Bishop 与 Hugh Bishop《Deep Learning: Foundations and Concepts》第 7 章，讨论误差曲面、批量与随机梯度下降，以及学习率带来的收敛问题。微积分论述参考龚昇《简明微积分》（第四版）。
 
-## 1. Taylor：在一点附近把函数写成多项式
+```{dot}
+//| label: fig-roadmap
+//| fig-cap: "本文论证路线：一元局部线性化 → 多元梯度与驻点 → 误差曲面上的迭代更新 → 批量 / 随机实现。"
+//| fig-width: 7
 
-设 $f$ 在 $x_0$ 附近足够光滑，则
+digraph roadmap {
+  graph [
+    rankdir=LR,
+    bgcolor="transparent",
+    fontname="Microsoft YaHei",
+    pad="0.2",
+    nodesep="0.35",
+    ranksep="0.55"
+  ];
+  node [
+    shape=box,
+    style="rounded,filled",
+    fillcolor="#E8F1F8",
+    color="#1F4E79",
+    fontname="Microsoft YaHei",
+    fontsize=11,
+    margin="0.12,0.08"
+  ];
+  edge [
+    color="#4A6FA5",
+    fontname="Microsoft YaHei",
+    fontsize=10
+  ];
+
+  A [label="一元微积分\n导数 / Taylor / 极值"];
+  B [label="多元微积分\n梯度 / Hessian"];
+  C [label="误差曲面 E(w)\n驻点与局部二次型"];
+  D [label="梯度下降\n批量 · SGD · 学习率"];
+
+  A -> B [label="升维"];
+  B -> C [label="写入 loss"];
+  C -> D [label="迭代求解"];
+}
+```
+
+## 1. 问题形式：优化误差函数
+
+设神经网络（或任意可微参数模型）的可学习参数被收集为一个 $d$ 维**列向量** $\mathbf{w}\in\mathbb{R}^{d}$。给定训练集，由极大似然等方法导出误差函数（error function）$E(\mathbf{w})$。训练即求解
+
+$$
+\mathbf{w}^{\star}
+=
+\arg\min_{\mathbf{w}} E(\mathbf{w}).
+$$
+
+对深度网络，$E$ 对 $\mathbf{w}$ 高度非线性，$\nabla E(\mathbf{w})=\mathbf{0}$ 通常没有闭式解，因而必须采用迭代数值方法（Bishop, §7.2）：
+
+$$
+\mathbf{w}^{(\tau)}
+=
+\mathbf{w}^{(\tau-1)}
++
+\Delta\mathbf{w}^{(\tau-1)}.
+$$
+
+不同算法对应于不同的增量 $\Delta\mathbf{w}$。梯度下降取
+
+$$
+\Delta\mathbf{w}
+=
+-\eta\,\nabla E(\mathbf{w}),
+\qquad \eta>0,
+$$
+
+其中 $\eta$ 称为**学习率**（learning rate）。要理解这一选择为何合理，必须回到微积分中的局部近似。
+
+## 2. 一元情形：导数、Taylor 与「往低处走」
+
+### 2.1 可微与一阶近似
+
+设标量函数 $f:(a,b)\to\mathbb{R}$ 在 $x_0$ 可微。按定义，
+
+$$
+f'(x_0)
+=
+\lim_{h\to 0}
+\frac{f(x_0+h)-f(x_0)}{h},
+$$
+
+这等价于存在线性主部，使得
+
+$$
+f(x_0+h)
+=
+f(x_0)
++
+f'(x_0)\,h
++
+o(h)
+\quad (h\to 0).
+$$
+
+《简明微积分》将微分学的基本手法概括为**以直代曲**：在足够小的邻域内，用切线代替曲线。一阶 Taylor 公式正是该思想的解析表达（§3.3）：
 
 $$
 f(x)
 =
 f(x_0)
-+ f'(x_0)\,(x-x_0)
-+ \frac{1}{2}f''(x_0)\,(x-x_0)^2
-+ \cdots
++
+f'(x_0)\,(x-x_0)
++
+\frac{1}{2}f''(\xi)\,(x-x_0)^2,
 $$
 
-只保留一阶，就是**切线近似**（线性化）：
+其中 $\xi$ 介于 $x$ 与 $x_0$ 之间（Lagrange 余项）。若只保留一阶项，则
 
 $$
-f(x)
+f(x_0+\Delta x)
 \approx
-f(x_0) + f'(x_0)\,(x-x_0)
+f(x_0)+f'(x_0)\,\Delta x.
 $$
 
-几何上：曲线在 $x_0$ 附近，用切线代替。
+若希望近似值下降，应选取与导数异号的步长。特别地，取 $\Delta x=-\eta f'(x_0)$（$\eta>0$ 充分小），则
+
+$$
+f'(x_0)\,\Delta x
+=
+-\eta\bigl(f'(x_0)\bigr)^2
+\le 0,
+$$
+
+故在一阶精度下函数值不增。这就是一元梯度下降。
 
 ```{python}
-#| label: fig-taylor
-#| fig-cap: "在 $x_0=1$ 处用切线近似 $f(x)=x^2$。实线为曲线，虚线为一阶 Taylor（切线）。"
+#| label: fig-1d-taylor
+#| fig-cap: "一元局部线性化。在 $x_0=1$ 处，切线给出 $f(x)=x^2$ 的一阶近似；沿切线向下对应 $\\Delta x$ 与 $f'(x_0)$ 异号。"
 #| echo: false
 #| warning: false
 #| message: false
 
 x0 = 1.0
-f = lambda x: x**2
-fp = lambda x: 2 * x
-
 x = np.linspace(-0.2, 2.2, 400)
-y = f(x)
-y_lin = f(x0) + fp(x0) * (x - x0)
+y = x**2
+y_lin = x0**2 + 2 * x0 * (x - x0)
 
-fig, ax = plt.subplots(figsize=(7, 4))
-ax.plot(x, y, color="#1f4e79", linewidth=2.2, label=r"$f(x)=x^2$")
-ax.plot(
-    x,
-    y_lin,
-    color="#c45c26",
-    linewidth=2,
-    linestyle="--",
-    label="一阶 Taylor（切线）",
-)
-ax.scatter([x0], [f(x0)], color="#c45c26", s=55, zorder=5)
-ax.annotate(
-    r"$x_0$",
-    xy=(x0, f(x0)),
-    xytext=(x0 + 0.15, f(x0) - 0.55),
-    fontsize=12,
-    color="#c45c26",
-)
+fig, ax = plt.subplots(figsize=(7.0, 4.0))
+ax.plot(x, y, color="#1f4e79", lw=2.2, label=r"$f(x)=x^2$")
+ax.plot(x, y_lin, color="#c45c26", lw=2.0, ls="--", label="一阶 Taylor（切线）")
+ax.scatter([x0], [x0**2], color="#c45c26", s=55, zorder=5)
+ax.annotate(r"$x_0$", xy=(x0, x0**2), xytext=(x0 + 0.18, x0**2 - 0.55),
+            color="#c45c26", fontsize=12)
+ax.annotate("", xy=(x0 - 0.45, x0**2 - 0.9), xytext=(x0, x0**2),
+            arrowprops=dict(arrowstyle="->", color="#2a9d8f", lw=1.6))
+ax.text(x0 - 0.95, x0**2 - 0.55, r"$\Delta x=-\eta f'$", color="#2a9d8f", fontsize=11)
 ax.set_xlabel(r"$x$")
 ax.set_ylabel(r"$f(x)$")
-ax.set_title("以直代曲：局部用切线近似曲线")
+ax.set_title("一元：用切线决定下降方向")
 ax.legend(loc="upper left", frameon=False)
 ax.grid(True, alpha=0.3)
 ax.set_xlim(-0.2, 2.2)
@@ -109,110 +199,27 @@ plt.tight_layout()
 plt.show()
 ```
 
-多元时，$x$ 换成参数向量 $w$，一阶导数换成梯度 $\nabla f$：
+### 2.2 极值的一阶必要条件
+
+若 $x_*$ 为开区间内的局部极值，且 $f'(x_*)$ 存在，则必有
 
 $$
-f(w)
-\approx
-f(w_0) + \nabla f(w_0)^\top (w-w_0)
+f'(x_*)=0.
 $$
 
-深度学习里的 loss $L(w)$，在当前参数附近正是这样被近似的。
+几何上，极值处切线水平。二阶充分条件（§3.3）为：若 $f'(x_*)=0$ 且 $f''(x_*)>0$，则 $x_*$ 为严格局部极小；若 $f''(x_*)<0$，则为严格局部极大。
 
-## 2. 极值：导数为零的点是候选
-
-若 $x_*$ 是开区间内的**局部极值点**，且 $f'(x_*)$ 存在，则必要条件是
+因此，一元优化的「理想终点」是驻点；梯度下降则是在尚未到达驻点时，用一阶信息不断减小 $|f'|$ 的过程。对 $f(x)=x^2$，有 $f'(x)=2x$，迭代
 
 $$
-f'(x_*) = 0
+x_{t+1}=(1-2\eta)\,x_t
 $$
 
-几何上：极值处切线水平。
-
-再用二阶信息判定：
-
-| 条件 | 结论 |
-|------|------|
-| $f'(x_*)=0$ 且 $f''(x_*)>0$ | 局部**极小** |
-| $f'(x_*)=0$ 且 $f''(x_*)<0$ | 局部**极大** |
-| $f'(x_*)=0$ 且 $f''(x_*)=0$ | 需更高阶信息 |
+在 $0<\eta<1$ 时几何收敛到全局极小 $x_*=0$。
 
 ```{python}
-#| label: fig-extrema
-#| fig-cap: "碗形函数 $f(x)=x^2$：在 $x_*=0$ 处 $f'=0$、$f''>0$，是局部（也是全局）极小。"
-#| echo: false
-#| warning: false
-#| message: false
-
-x = np.linspace(-2.2, 2.2, 400)
-y = x**2
-
-fig, ax = plt.subplots(figsize=(7, 4))
-ax.plot(x, y, color="#1f4e79", linewidth=2.2, label=r"$f(x)=x^2$")
-ax.axhline(0, color="#888888", linewidth=1, linestyle=":", alpha=0.8)
-ax.scatter([0], [0], color="#2a9d8f", s=70, zorder=5, label="极小点 x*=0")
-ax.annotate(
-    "切线水平\nf'(0)=0",
-    xy=(0, 0),
-    xytext=(0.7, 1.2),
-    fontsize=11,
-    color="#2a9d8f",
-    arrowprops=dict(arrowstyle="->", color="#2a9d8f"),
-)
-ax.set_xlabel(r"$x$")
-ax.set_ylabel(r"$f(x)$")
-ax.set_title("局部最优点：梯度为零，且曲率向上")
-ax.legend(loc="upper center", frameon=False)
-ax.grid(True, alpha=0.3)
-plt.tight_layout()
-plt.show()
-```
-
-多元对应：
-
-$$
-\nabla L(w_*) = 0
-$$
-
-并看 Hessian 是否正定（局部极小）、负定（局部极大）或不定（鞍点）。深度学习的 loss 景观里，鞍点很常见。
-
-## 3. 梯度下降：用一阶 Taylor「往下走」
-
-训练时往往不解方程 $\nabla L=0$，而是迭代逼近。
-
-在当前点 $w_t$ 只保留一阶：
-
-$$
-L(w_t + \Delta w)
-\approx
-L(w_t) + \nabla L(w_t)^\top \Delta w
-$$
-
-要让近似后的 loss 变小，取
-
-$$
-\Delta w = -\eta\,\nabla L(w_t),\qquad \eta>0
-$$
-
-因为
-
-$$
-\nabla L(w_t)^\top \bigl(-\eta\nabla L(w_t)\bigr)
-=
--\eta\,\|\nabla L(w_t)\|^2 \le 0
-$$
-
-一阶近似下，loss 不会上升。这就是**梯度下降**：每一步都在用 Taylor 的线性部分，沿最陡下降方向挪一点。
-
-一元例子：$f(x)=x^2$，$f'(x)=2x$，更新为
-
-$$
-x_{t+1} = x_t - \eta\, f'(x_t) = x_t - 2\eta\, x_t = (1-2\eta)\,x_t
-$$
-
-```{python}
-#| label: fig-gd
-#| fig-cap: "在 $f(x)=x^2$ 上做梯度下降（学习率 0.15）。红点为迭代轨迹，箭头表示每一步沿 $-f'$ 的方向。"
+#| label: fig-1d-gd
+#| fig-cap: "一元梯度下降轨迹（$f(x)=x^2$，$\\eta=0.15$）。每一步都是「计算导数 → 反向迈步 → 重新线性化」。"
 #| echo: false
 #| warning: false
 #| message: false
@@ -220,56 +227,99 @@ $$
 eta = 0.15
 xs = [1.8]
 for _ in range(8):
-    xs.append(xs[-1] - eta * (2 * xs[-1]))
+    xs.append(xs[-1] - eta * 2 * xs[-1])
 xs = np.array(xs)
 ys = xs**2
-
 x = np.linspace(-2.2, 2.2, 400)
-y = x**2
 
-fig, ax = plt.subplots(figsize=(7, 4.2))
-ax.plot(x, y, color="#1f4e79", linewidth=2.2, label=r"$f(x)=x^2$")
-ax.plot(
-    xs,
-    ys,
-    "o-",
-    color="#e76f51",
-    markersize=7,
-    linewidth=1.6,
-    label="梯度下降轨迹",
-)
+fig, ax = plt.subplots(figsize=(7.0, 4.2))
+ax.plot(x, x**2, color="#1f4e79", lw=2.2, label=r"$f(x)=x^2$")
+ax.plot(xs, ys, "o-", color="#e76f51", ms=7, lw=1.6, label="迭代轨迹")
 for i in range(len(xs) - 1):
-    ax.annotate(
-        "",
-        xy=(xs[i + 1], ys[i + 1]),
-        xytext=(xs[i], ys[i]),
-        arrowprops=dict(arrowstyle="->", color="#e76f51", lw=1.2),
-    )
-ax.scatter([0], [0], color="#2a9d8f", s=70, zorder=5, label="目标 x*=0")
+    ax.annotate("", xy=(xs[i + 1], ys[i + 1]), xytext=(xs[i], ys[i]),
+                arrowprops=dict(arrowstyle="->", color="#e76f51", lw=1.2))
+ax.scatter([0], [0], color="#2a9d8f", s=70, zorder=5, label="极小点")
 ax.set_xlabel(r"$x$")
 ax.set_ylabel(r"$f(x)$")
-ax.set_title("梯度下降：反复做一阶近似并走一小步")
+ax.set_title("一元梯度下降")
 ax.legend(loc="upper right", frameon=False)
 ax.grid(True, alpha=0.3)
 plt.tight_layout()
 plt.show()
 ```
 
-步长 $\eta$ 太大时，会离开「一阶近似仍然有效」的邻域，真实函数值可能不降反升——这正是 Taylor 余项在提醒你：线性化只在局部靠谱。
+```{dot}
+//| label: fig-gd-loop
+//| fig-cap: "单次梯度下降迭代的逻辑结构（一元与多元形式相同，仅把导数换成梯度）。"
+//| fig-width: 6.5
 
-## 4. 二维几何：梯度指向最陡上升
+digraph gdloop {
+  graph [
+    rankdir=TB,
+    bgcolor="transparent",
+    fontname="Microsoft YaHei",
+    pad="0.15",
+    nodesep="0.25",
+    ranksep="0.4"
+  ];
+  node [
+    shape=box,
+    style="rounded,filled",
+    fillcolor="#F7F1E8",
+    color="#8B5E3C",
+    fontname="Microsoft YaHei",
+    fontsize=11,
+    margin="0.12,0.08"
+  ];
+  edge [color="#8B5E3C", fontname="Microsoft YaHei", fontsize=10];
 
-对二元函数 $f(x,y)=\frac12(x^2+y^2)$，梯度为
+  S [label="当前参数 w", fillcolor="#E8F1F8", color="#1F4E79"];
+  G [label="计算梯度 ∇E(w)\n（反向传播，Bishop 第 8 章）"];
+  U [label="更新 w ← w − η ∇E(w)"];
+  C [label="是否满足停止准则？", shape=diamond, fillcolor="#FFF4E0", color="#C45C26"];
+  E [label="输出 w", fillcolor="#E6F4EA", color="#2A9D8F"];
+
+  S -> G -> U -> C;
+  C -> S [label="否"];
+  C -> E [label="是"];
+}
+```
+
+## 3. 升维：梯度、方向导数与驻点
+
+### 3.1 梯度是「最陡上升」方向
+
+设 $E:\mathbb{R}^{d}\to\mathbb{R}$ 在 $\mathbf{w}$ 可微。对任意单位方向 $\mathbf{u}\in\mathbb{R}^{d}$，方向导数为
 
 $$
-\nabla f(x,y) = (x,\, y)
+D_{\mathbf{u}}E(\mathbf{w})
+=
+\lim_{t\to 0}
+\frac{E(\mathbf{w}+t\mathbf{u})-E(\mathbf{w})}{t}
+=
+\nabla E(\mathbf{w})^{\top}\mathbf{u}.
 $$
 
-它垂直于等高线，并指向函数值升高的方向。因此 **$-\nabla f$** 指向下山。
+由 Cauchy–Schwarz 不等式，$|D_{\mathbf{u}}E|\le\|\nabla E\|$，等号当且仅当 $\mathbf{u}$ 与 $\nabla E$ 平行。故：
+
+- $\nabla E(\mathbf{w})$ 指向**最陡上升**方向；
+- $-\nabla E(\mathbf{w})$ 指向**最陡下降**方向。
+
+一阶增量公式（Bishop, (7.1)）为
+
+$$
+\delta E
+\simeq
+\delta\mathbf{w}^{\top}\nabla E(\mathbf{w}).
+$$
+
+取 $\delta\mathbf{w}=-\eta\nabla E(\mathbf{w})$，则 $\delta E\simeq -\eta\|\nabla E\|^2\le 0$。这是把 §2 的一元论证原样搬到权重空间。
+
+《简明微积分》§7.1 从数量场的等值面引入梯度：梯度垂直于等值面，并指向数值增加的一侧。误差曲面 $E(\mathbf{w})$ 的等高线图像，正是同一几何事实在参数空间中的呈现。
 
 ```{python}
 #| label: fig-contour
-#| fig-cap: "等高线与梯度。蓝箭头为梯度（上升），红箭头为负梯度（下降）。梯度下降沿红色方向移动。"
+#| fig-cap: "二元二次误差 $E(w_1,w_2)=\\tfrac12(w_1^2+w_2^2)$ 的等高线。蓝箭头为 $\\nabla E$，红箭头为 $-\\nabla E$；梯度下降沿红色方向移动。"
 #| echo: false
 #| warning: false
 #| message: false
@@ -279,91 +329,254 @@ yy = np.linspace(-2.0, 2.0, 200)
 X, Y = np.meshgrid(xx, yy)
 Z = 0.5 * (X**2 + Y**2)
 
-fig, ax = plt.subplots(figsize=(6.2, 5.4))
+fig, ax = plt.subplots(figsize=(6.0, 5.2))
 cs = ax.contour(X, Y, Z, levels=8, colors="#1f4e79", linewidths=1.1)
 ax.clabel(cs, inline=True, fontsize=8, fmt="%.1f")
-
 pts = np.array([[1.5, 1.2], [-1.3, 0.9], [0.8, -1.4]])
 for p in pts:
-    g = p
-    ax.arrow(
-        p[0],
-        p[1],
-        0.35 * g[0],
-        0.35 * g[1],
-        head_width=0.08,
-        color="#457b9d",
-        length_includes_head=True,
-    )
-    ax.arrow(
-        p[0],
-        p[1],
-        -0.35 * g[0],
-        -0.35 * g[1],
-        head_width=0.08,
-        color="#e76f51",
-        length_includes_head=True,
-    )
-
+    ax.arrow(p[0], p[1], 0.35 * p[0], 0.35 * p[1],
+             head_width=0.08, color="#457b9d", length_includes_head=True)
+    ax.arrow(p[0], p[1], -0.35 * p[0], -0.35 * p[1],
+             head_width=0.08, color="#e76f51", length_includes_head=True)
 ax.scatter([0], [0], color="#2a9d8f", s=70, zorder=5)
 ax.set_aspect("equal")
-ax.set_xlabel(r"$x$")
-ax.set_ylabel(r"$y$")
-ax.set_title("等高线与梯度方向")
+ax.set_xlabel(r"$w_1$")
+ax.set_ylabel(r"$w_2$")
+ax.set_title("权重空间中的等高线与梯度")
 ax.grid(True, alpha=0.25)
-
 handles = [
     Line2D([0], [0], color="#457b9d", lw=2, label="梯度（上升）"),
     Line2D([0], [0], color="#e76f51", lw=2, label="负梯度（下降）"),
-    Line2D(
-        [0],
-        [0],
-        marker="o",
-        color="w",
-        markerfacecolor="#2a9d8f",
-        markersize=9,
-        label="极小点",
-    ),
+    Line2D([0], [0], marker="o", color="w", markerfacecolor="#2a9d8f",
+           markersize=9, label="极小点"),
 ]
 ax.legend(handles=handles, loc="upper right", frameon=True, fancybox=False)
 plt.tight_layout()
 plt.show()
 ```
 
-## 5. 四者如何串成一条线
+### 3.2 驻点、局部极小与鞍点
 
-```text
-Taylor 展开
-   │
-   ├─ 一阶：∇L  → 给出下降方向 → 梯度下降
-   │
-   └─ 二阶：H   → 判断极小 / 极大 / 鞍点
-                 → 也启发牛顿法、自适应优化的直觉
+若 $E$ 光滑，则局部极小处必有（Bishop, (7.2)）
 
-极值理论：∇L = 0 是局部最优点的必要条件
-梯度下降：不断减小 ‖∇L‖，试图走到这种点附近
+$$
+\nabla E(\mathbf{w})=\mathbf{0}.
+$$
+
+梯度为零的点称为**驻点**（stationary point），可进一步区分为极小、极大与鞍点。
+
+在驻点 $\mathbf{w}^{\star}$ 附近，一阶项消失，局部行为由 Hessian
+
+$$
+\mathbf{H}(\mathbf{w}^{\star})
+=
+\nabla\nabla E(\mathbf{w})\big|_{\mathbf{w}=\mathbf{w}^{\star}}
+$$
+
+决定。将 $\mathbf{w}-\mathbf{w}^{\star}$ 按 $\mathbf{H}$ 的标准正交特征向量展开，可得（Bishop, (7.11)）
+
+$$
+E(\mathbf{w})
+=
+E(\mathbf{w}^{\star})
++
+\frac12\sum_{i}\lambda_i\alpha_i^2
++
+o(\|\mathbf{w}-\mathbf{w}^{\star}\|^2).
+$$
+
+因而：
+
+| Hessian 特征值 | 驻点类型 |
+|----------------|----------|
+| 全部 $\lambda_i>0$（正定） | 局部极小 |
+| 全部 $\lambda_i<0$ | 局部极大 |
+| 正负并存 | 鞍点 |
+
+等高线在极小附近近似为椭球，主轴沿特征向量，半轴长度与 $\lambda_i^{-1/2}$ 成正比（Bishop, Fig. 7.2）。深度网络的误差曲面极为复杂，历史上曾担忧梯度法会困于劣质局部极小；实践中，大规模网络在多种随机初始化下往往达到相近性能（Bishop, §7.1）。
+
+## 4. 梯度下降算法（Bishop §7.2）
+
+### 4.1 批量梯度下降
+
+最简单的用法是每一步沿负梯度走一小段（Bishop, (7.16)）：
+
+$$
+\mathbf{w}^{(\tau)}
+=
+\mathbf{w}^{(\tau-1)}
+-
+\eta\,\nabla E\bigl(\mathbf{w}^{(\tau-1)}\bigr).
+$$
+
+若 $E$ 由整个训练集定义，则每一步都要处理全部样本，此类方法称为**批量方法**（batch methods）。
+
+### 4.2 为何必须使用梯度信息
+
+在局部二次近似下，误差曲面由梯度向量 $\mathbf{b}\in\mathbb{R}^{d}$ 与对称 Hessian $\mathbf{H}\in\mathbb{R}^{d\times d}$ 刻画，共含 $O(d^2)$ 个独立量。若不使用梯度，仅靠函数值采样，期望需要 $O(d^3)$ 量级的计算才能定位二次近似的极小；若每次可得到长度为 $d$ 的 $\nabla E$，则期望降至 $O(d^2)$（Bishop, §7.2.1）。反向传播使单次 $\nabla E$ 的计算本身只需 $O(d)$，因此**一切实用的神经网络训练算法都以梯度信息为基础**。
+
+### 4.3 随机梯度下降与小批量
+
+对独立同分布观测，极大似然型误差常取可加形式
+
+$$
+E(\mathbf{w})
+=
+\sum_{n=1}^{N} E_n(\mathbf{w}).
+$$
+
+**随机梯度下降**（SGD）每次只用单个样本的梯度更新（Bishop, (7.18)）：
+
+$$
+\mathbf{w}^{(\tau)}
+=
+\mathbf{w}^{(\tau-1)}
+-
+\eta\,\nabla E_n\bigl(\mathbf{w}^{(\tau-1)}\bigr).
+$$
+
+完整扫过训练集一次称为一个 **epoch**。相对批量法，SGD 对数据冗余更稳健，且全数据驻点一般不是单样本驻点，因而有机会帮助逃离某些局部极小（Bishop, §7.2.3）。
+
+单样本梯度噪声较大。实务中取大小为 $B$ 的 **mini-batch**，用
+
+$$
+\nabla E_{n:n+B-1}(\mathbf{w})
+$$
+
+作为全梯度的估计。均值估计误差大致按 $1/\sqrt{B}$ 下降，盲目增大 $B$ 收益递减；同时 $B$ 常取 $2$ 的幂次以契合硬件（Bishop, §7.2.4）。即便使用小批量，文献仍习称「随机梯度下降」。
+
+```{dot}
+//| label: fig-batch-sgd
+//| fig-cap: "批量梯度下降、SGD 与小批量 SGD 在「每次更新使用多少数据」上的关系。"
+//| fig-width: 7.2
+
+digraph variants {
+  graph [
+    rankdir=TB,
+    bgcolor="transparent",
+    fontname="Microsoft YaHei",
+    pad="0.2",
+    nodesep="0.35",
+    ranksep="0.45"
+  ];
+  node [
+    shape=box,
+    style="rounded,filled",
+    fontname="Microsoft YaHei",
+    fontsize=11,
+    margin="0.14,0.1"
+  ];
+  edge [color="#4A6FA5", fontname="Microsoft YaHei", fontsize=10];
+
+  Root [
+    label="更新规则\nw ← w − η g",
+    fillcolor="#E8F1F8",
+    color="#1F4E79"
+  ];
+  Batch [
+    label="批量 GD\ng = ∇E(w) = ∇Σₙ Eₙ\n每步用全部 N 个样本",
+    fillcolor="#F3E9F7",
+    color="#6B4C9A"
+  ];
+  SGD [
+    label="SGD\ng = ∇Eₙ(w)\n每步用 1 个样本",
+    fillcolor="#FFF4E0",
+    color="#C45C26"
+  ];
+  Mini [
+    label="Mini-batch SGD\ng = ∇Σ_{batch} Eₙ\n每步用 B 个样本（1<B≪N）",
+    fillcolor="#E6F4EA",
+    color="#2A9D8F"
+  ];
+
+  Root -> Batch;
+  Root -> SGD;
+  Root -> Mini;
+}
 ```
 
-| 概念 | 在优化里的角色 |
-|------|----------------|
-| Taylor（一阶） | 局部把 loss 当成平面，决定怎么走 |
-| 梯度 $\nabla L$ | 平面的最陡上升方向 |
-| 梯度下降 | 反复做「一阶近似 + 走一小步」 |
-| 局部最优点 | 理想停靠点：$\nabla L \approx 0$，附近是「碗底」 |
-| Taylor（二阶） | 判断碗底还是马鞍；解释为何有时卡住 |
+### 4.4 学习率与「狭长山谷」
 
-对应回《简明微积分》3.3：
+若误差曲面在不同方向上曲率差异巨大（特征值 $\lambda_i$ 散布很开），则等高线呈狭长山谷。此时 $-\nabla E$ 往往并不直接指向极小，固定步长梯度下降会在山谷两侧振荡；$\eta$ 过大将发散，$\eta$ 过小则沿长轴爬行极慢（Bishop, §7.3, Fig. 7.3）。这从几何上说明：一阶方法对 Hessian 条件数敏感，也解释了为何实务中需要学习率调度，以及动量、自适应方法等改进。
 
-1. 会用导数做局部近似（Taylor）
-2. 用一阶 / 二阶条件找并判定极值
+```{python}
+#| label: fig-valley
+#| fig-cap: "狭长山谷示意：$E(w_1,w_2)=\\tfrac12(0.15 w_1^2+4 w_2^2)$。负梯度（红）不完全指向极小，固定步长易左右振荡。"
+#| echo: false
+#| warning: false
+#| message: false
 
-深度学习只是把对象换成高维 $L(w)$，把「解方程 $f'=0$」换成「用梯度迭代下山」——数学骨架没有变。
+a, b = 0.15, 4.0
+xx = np.linspace(-3.0, 3.0, 240)
+yy = np.linspace(-1.2, 1.2, 240)
+X, Y = np.meshgrid(xx, yy)
+Z = 0.5 * (a * X**2 + b * Y**2)
 
-## 6. 小结
+# fixed-step GD path
+eta = 0.18
+w = np.array([2.6, 0.85])
+path = [w.copy()]
+for _ in range(18):
+    g = np.array([a * w[0], b * w[1]])
+    w = w - eta * g
+    path.append(w.copy())
+path = np.array(path)
 
-- **展开**：告诉你局部长什么样（先直线，再抛物线）。
-- **极值**：告诉你最优点满足什么（梯度为零 + 曲率合适）。
-- **梯度下降**：用展开的一阶信息，一步步逼近极值点。
-- **局部最优点**：下降过程希望到达的地方；若曲率不对，可能是鞍点而非真正的极小。
+fig, ax = plt.subplots(figsize=(7.0, 3.8))
+cs = ax.contour(X, Y, Z, levels=12, colors="#1f4e79", linewidths=1.0)
+ax.plot(path[:, 0], path[:, 1], "o-", color="#e76f51", ms=4, lw=1.2, label="固定步长轨迹")
+ax.scatter([0], [0], color="#2a9d8f", s=60, zorder=5, label="极小点")
+# one gradient arrow
+p0 = path[0]
+g0 = np.array([a * p0[0], b * p0[1]])
+g0 = 0.55 * g0 / np.linalg.norm(g0)
+ax.arrow(p0[0], p0[1], -g0[0], -g0[1], head_width=0.06,
+         color="#c45c26", length_includes_head=True)
+ax.set_aspect("equal")
+ax.set_xlabel(r"$w_1$")
+ax.set_ylabel(r"$w_2$")
+ax.set_title("条件数较大时的振荡式下降")
+ax.legend(loc="upper right", frameon=False)
+ax.grid(True, alpha=0.25)
+plt.tight_layout()
+plt.show()
+```
 
-下一步若继续读《简明微积分》，可把重点放到 **6.2 偏微商** 与 **7.1 梯度**：那是把本文的一元故事正式升到多元。
+## 5. 把两条线索对齐
+
+龚昇教材给出的是**分析语言**：可微、Taylor、极值判定、梯度的几何意义。Bishop 第 7 章给出的是**学习算法语言**：把同一套局部分析放到权重空间中的误差曲面 $E(\mathbf{w})$ 上，并讨论可扩展实现（批量 / SGD / mini-batch）与学习率。二者的对应关系如下。
+
+| 微积分概念（《简明微积分》） | 深度学习中的对应（Bishop §7） |
+|------------------------------|-------------------------------|
+| 一阶 Taylor / 以直代曲 | $\delta E\simeq\delta\mathbf{w}^{\top}\nabla E$ |
+| 取与导数异号的增量 | $\Delta\mathbf{w}=-\eta\nabla E$ |
+| $f'=0$ 的驻点 | $\nabla E=\mathbf{0}$ 的平稳点 |
+| $f''>0$ 判定极小 | Hessian 正定 $\Leftrightarrow$ 局部极小 |
+| 等值面与梯度 | 误差曲面等高线与 $\nabla E$ |
+| （计算层面） | 反向传播高效求 $\nabla E$；SGD 处理大数据 |
+
+需要强调两点，以免概念混淆：
+
+1. **训练目标不是「精确求解」$\nabla E=\mathbf{0}$。** 现代深度模型参数量巨大，真正关心的是测试集泛化；优化轨迹本身与正则化共同塑造解的性质（Bishop, §7 开篇；另见第 9 章）。
+2. **PyTorch 等框架中的「tensor」** 多指多维数组上的自动微分对象，与微分几何中张量场不是同一层次的概念；入门梯度下降，掌握多元微积分中的梯度与链式法则即可。
+
+## 6. 小结与阅读顺序
+
+梯度下降的数学内核可以压缩成三句话：
+
+1. **局部**：可微函数在一点附近可用线性（再高一阶则用二次）近似。  
+2. **方向**：线性近似的下降方向由 $-\nabla E$ 给出。  
+3. **迭代**：因无法解析求驻点，故反复「求梯度—迈步」；大数据下用 SGD / mini-batch 估计梯度，并用学习率控制步长与稳定性。
+
+建议阅读顺序：
+
+1. 《简明微积分》§1.3、§2.1、§3.3（一元导数、微分、Taylor 与极值；书中「微商」即导数）；  
+2. 同书 §6.2、§7.1（偏导数与全微分、梯度；§6.2 书中标题作「偏微商」）；  
+3. Bishop《Deep Learning》第 7 章全文，随后第 8 章反向传播。
+
+完成本文后，下一步自然问题是：**如何高效计算 $\nabla E(\mathbf{w})$？** 答案是反向传播——把链式法则组织成沿计算图的反向消息传递。那将是另一篇文章的主题。
+
+## 参考文献
+
+1. 龚昇，《简明微积分》（第四版），高等教育出版社，2006。  
+2. Christopher M. Bishop, Hugh Bishop, *Deep Learning: Foundations and Concepts*, Springer, 2024，第 7 章 Gradient Descent。

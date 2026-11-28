@@ -1,0 +1,29 @@
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var categories = document.querySelector(".quarto-categories");
+  var meta = document.querySelector(".quarto-title-meta");
+  if (categories && meta && !meta.contains(categories)) {
+    meta.prepend(categories);
+  }
+
+  if (!document.querySelector('script[src*="quarto-preview"]')) return;
+
+  var hideRenderDialog = function () {
+    document.querySelectorAll('[role="dialog"]').forEach(function (dialog) {
+      var heading = dialog.querySelector("h2");
+      if (!heading || heading.textContent.trim() !== "Render") return;
+      var node = dialog;
+      while (node.parentElement && node.parentElement !== document.body) {
+        node = node.parentElement;
+      }
+      node.style.setProperty("display", "none", "important");
+    });
+  };
+
+  hideRenderDialog();
+  new MutationObserver(hideRenderDialog).observe(document.documentElement, {
+    childList: true,
+    subtree: true
+  });
+});
+</script>
