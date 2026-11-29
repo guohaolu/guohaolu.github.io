@@ -26,10 +26,36 @@ body.quarto-dark {
   --soft: #1c1a17;
 }
 
+html,
 body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0 !important;
   background: var(--bg);
   color: var(--ink);
   text-rendering: optimizeLegibility;
+}
+
+#quarto-header {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  flex: 0 0 auto;
+  width: 100%;
+  z-index: 1030;
+}
+
+#page-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Navbar */
@@ -168,6 +194,15 @@ header.headroom--unpinned {
 @media (min-width: 992px) {
   #quarto-margin-sidebar {
     padding-left: 2.25rem;
+  }
+
+  body:has(.quarto-listing) #quarto-margin-sidebar {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+    height: fit-content;
+    max-height: calc(100vh - 8rem);
+    overflow: auto;
   }
 }
 

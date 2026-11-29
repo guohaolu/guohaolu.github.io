@@ -1,5 +1,27 @@
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+  var header = document.getElementById("quarto-header");
+  if (header && !document.getElementById("page-scroll")) {
+    var scroller = document.createElement("div");
+    scroller.id = "page-scroll";
+    var nodes = Array.prototype.slice.call(document.body.children);
+    nodes.forEach(function (node) {
+      if (node !== header) scroller.appendChild(node);
+    });
+    document.body.appendChild(scroller);
+
+    var topButton = document.getElementById("quarto-back-to-top");
+    if (topButton) {
+      topButton.onclick = function () {
+        scroller.scrollTo({ top: 0, behavior: "smooth" });
+        return false;
+      };
+      scroller.addEventListener("scroll", function () {
+        topButton.style.display = scroller.scrollTop > 240 ? "inline-block" : "none";
+      }, { passive: true });
+    }
+  }
+
   var categories = document.querySelector(".quarto-categories");
   var meta = document.querySelector(".quarto-title-meta");
   if (categories && meta && !meta.contains(categories)) {
