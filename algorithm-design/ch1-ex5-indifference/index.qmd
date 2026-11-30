@@ -2,6 +2,7 @@
 title: "第1章习题5：允许并列时的稳定匹配"
 date: "2026-11-30"
 description: "Kleinberg 与 Tardos《Algorithm Design》第1章习题5：偏好列表允许并列时，强不稳定与弱不稳定是否总能避免。"
+image: cover.png
 ---
 
 正文里的稳定匹配假定每个人对异性都有一份严格的全序。本题允许偏好中出现并列：对某些人，可以认为没有高下之分。

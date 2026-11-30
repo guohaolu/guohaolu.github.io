@@ -2,6 +2,7 @@
 title: "第1章习题4：医院与医学生的稳定分配"
 date: "2026-11-30"
 description: "Kleinberg 与 Tardos《Algorithm Design》第1章习题4：医院名额可以多于一个、医学生人数多于名额时，稳定分配是否总存在，以及如何求一个。"
+image: cover.png
 ---
 
 Gale 与 Shapley 在 1962 年发表稳定匹配的论文之前，美国住院医师匹配计划（National Resident Matching Program）已经把同一套想法用了十年，用来把医学生分到医院。本题把稳定匹配推广到两处不同：医院通常要招的不止一名住院医师，而且毕业的医学生比全部名额更多。

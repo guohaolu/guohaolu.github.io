@@ -2,6 +2,7 @@
 title: "第1章：稳定匹配与 Gale–Shapley 算法"
 date: "2026-11-30"
 description: "Kleinberg 与 Tardos《Algorithm Design》第 1.1 节：稳定匹配的定义、Gale–Shapley 延期接受算法，以及男方最优 / 女方最劣的结构。"
+image: cover.png
 ---
 
 ```{python}

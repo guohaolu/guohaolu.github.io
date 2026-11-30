@@ -2,6 +2,7 @@
 title: "第1章：五类代表性问题"
 date: "2026-11-30"
 description: "Kleinberg 与 Tardos《Algorithm Design》第 1.2 节：区间调度、带权区间调度、二分图匹配、独立集与竞争选址，作为全书难度阶梯上的五个里程碑。"
+image: cover.png
 ---
 
 ```{python}

@@ -7,7 +7,7 @@ listing:
   type: default
   categories: true
   filter-ui: false
-  fields: [title, description, categories, date]
+  fields: [image, title, description, categories, date]
   date-format: "YYYY-MM-DD"
 page-layout: full
 title-block-style: none

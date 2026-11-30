@@ -3,6 +3,7 @@ project:
   output-dir: _site
   resources:
     - assets/**/*
+    - algorithm-design/*/cover.png
 
 lang: zh
 language:
