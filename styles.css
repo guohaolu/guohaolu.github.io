@@ -212,7 +212,7 @@ body:has(.quarto-listing) .quarto-title-meta {
 
 body:has(.quarto-listing) main.content > p:first-of-type {
   color: var(--muted);
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   max-width: 40rem;
   margin-top: 0.35rem;
   margin-bottom: 1.1rem;
@@ -220,18 +220,18 @@ body:has(.quarto-listing) main.content > p:first-of-type {
 
 /* Article text */
 main.content {
-  font-size: 1.05rem;
+  font-size: 0.95rem;
 }
 
 main.content h2 {
-  margin-top: 2.15rem;
-  font-size: 1.35rem;
+  margin-top: 1.85rem;
+  font-size: 1.22rem;
   letter-spacing: -0.02em;
 }
 
 main.content h3 {
-  margin-top: 1.6rem;
-  font-size: 1.12rem;
+  margin-top: 1.4rem;
+  font-size: 1.05rem;
 }
 
 main.content a {
@@ -246,7 +246,7 @@ main.content a:hover {
 
 main.content p,
 main.content li {
-  line-height: 1.8;
+  line-height: 1.65;
 }
 
 main.content blockquote {
@@ -294,7 +294,7 @@ main.content blockquote {
 
 .quarto-listing .listing-title {
   margin: 0;
-  font-size: 1.12rem;
+  font-size: 1.02rem;
   font-weight: 640;
   line-height: 1.4;
   letter-spacing: -0.02em;
