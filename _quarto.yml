@@ -15,6 +15,7 @@ website:
   title: "Guohao Lu"
   description: "技术、代码与笔记"
   site-url: https://guohaolu.github.io
+  favicon: assets/favicon.png
   navbar:
     left:
       - href: index.qmd
@@ -51,6 +52,7 @@ format:
     code-overflow: wrap
     html-math-method: katex
     link-external-newwindow: true
+    include-in-header: assets/favicon-head.html
     include-after-body: assets/site.html
 
 execute:

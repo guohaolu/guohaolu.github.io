@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Guohao Lu">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0F766E"/>
+  <rect x="8" y="8" width="48" height="48" rx="10" fill="none" stroke="#5EEAD4" stroke-opacity="0.35" stroke-width="1.5"/>
+  <text x="32" y="42" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="700" fill="#F6F4EF">G</text>
+</svg>
