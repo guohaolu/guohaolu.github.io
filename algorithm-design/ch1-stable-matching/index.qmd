@@ -4,28 +4,201 @@ date: "2026-11-30"
 description: "Kleinberg 与 Tardos《Algorithm Design》第 1.1 节：稳定匹配的定义、Gale–Shapley 延期接受算法，以及男方最优 / 女方最劣的结构。"
 ---
 
-稳定匹配是本书开篇给出的第一个完整算法设计案例。问题来自现实中的「双方各有偏好、又必须一对一配对」：医院与住院医师、学校与学生，都可以抽象成同一形式。本节先把「什么叫稳定」说清楚，再给出 Gale–Shapley 延期接受算法，并证明它总是输出一个稳定匹配；最后说明这个匹配对提出方最优、对接受方最劣。
+```{python}
+#| label: setup
+#| echo: false
+#| output: false
+#| warning: false
+#| message: false
+
+import warnings
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+from matplotlib import font_manager
+from matplotlib.lines import Line2D
+
+warnings.filterwarnings("ignore")
+
+_font_files = [
+    Path(r"C:\Windows\Fonts\msyh.ttc"),
+    Path(r"C:\Windows\Fonts\simhei.ttf"),
+]
+_cjk_path = next((p for p in _font_files if p.exists()), None)
+if _cjk_path is not None:
+    font_manager.fontManager.addfont(str(_cjk_path))
+    _cjk_name = font_manager.FontProperties(fname=str(_cjk_path)).get_name()
+    plt.rcParams["font.family"] = "sans-serif"
+    plt.rcParams["font.sans-serif"] = [_cjk_name, "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
+plt.rcParams["mathtext.fontset"] = "dejavusans"
+
+
+def _draw_bipartite(ax, left, right, edges, match=None, unstable=None, title=None):
+    """left/right: list of labels; edges: all possible pairs; match/unstable: lists of pairs."""
+    match = match or []
+    unstable = unstable or []
+    match_set = set(match)
+    unstable_set = set(unstable)
+
+    ax.set_xlim(-0.3, 1.3)
+    ax.set_ylim(-0.4, max(len(left), len(right)) - 0.6)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    if title:
+        ax.set_title(title, fontsize=11, pad=8)
+
+    ly = {name: len(left) - 1 - i for i, name in enumerate(left)}
+    ry = {name: len(right) - 1 - i for i, name in enumerate(right)}
+
+    for a, b in edges:
+        if (a, b) in unstable_set:
+            continue
+        style = dict(color="#0F766E", lw=2.8, zorder=2) if (a, b) in match_set else dict(
+            color="#CBD5E1", lw=1.0, zorder=1, alpha=0.85
+        )
+        ax.plot([0, 1], [ly[a], ry[b]], **style)
+
+    for a, b in unstable:
+        ax.plot([0, 1], [ly[a], ry[b]], color="#DC2626", lw=2.6, ls="--", zorder=3)
+
+    for name, y in ly.items():
+        ax.add_patch(plt.Circle((0, y), 0.12, color="#DBEAFE", ec="#1D4ED8", lw=1.5, zorder=4))
+        ax.text(0, y, name, ha="center", va="center", fontsize=10, zorder=5, color="#1E3A8A")
+        ax.text(-0.22, y, name, ha="right", va="center", fontsize=9, color="#64748B")
+    for name, y in ry.items():
+        ax.add_patch(plt.Circle((1, y), 0.12, color="#FCE7F3", ec="#BE185D", lw=1.5, zorder=4))
+        ax.text(1, y, name, ha="center", va="center", fontsize=10, zorder=5, color="#9D174D")
+        ax.text(1.22, y, name, ha="left", va="center", fontsize=9, color="#64748B")
+
+    ax.text(0, -0.35, "医院 / 男方", ha="center", fontsize=9, color="#1D4ED8")
+    ax.text(1, -0.35, "学生 / 女方", ha="center", fontsize=9, color="#BE185D")
+```
+
+稳定匹配是本书开篇给出的第一个完整算法设计案例。问题来自现实中的「双方各有偏好、又必须一对一配对」：医院与住院医师、学校与学生，都可以抽象成同一形式。下面先把「输入长什么样、什么样的配对算合格」画清楚，再讲 Gale–Shapley 算法如何构造解。
 
 材料主要依据 Jon Kleinberg 与 Éva Tardos《Algorithm Design》第 1.1 节，并对照 Kevin Wayne 的官方讲义 [Stable Matching](https://www.cs.princeton.edu/~wayne/kleinberg-tardos/)。
 
-## 问题设定
+## 问题设定：输入是两张偏好表
 
-设男子集合 $M$ 与女子集合 $W$，两边各有 $n$ 人。每人给出一份对异性的严格全序偏好列表：对任意男子 $m$，列表把所有女子从最喜欢排到最不喜欢；女子一侧同理。
+设两边各有 $n$ 人（下文用医院 $A,B,C$ 与学生 $X,Y,Z$ 作 Wayne 讲义里的三对三例子）。每人给出一份对另一侧的严格排名。下图把「输入」画成两张表：格子越靠左，表示越喜欢。
 
-一个**匹配** $S$ 是若干「一男一女」有序对的集合，且每个人至多出现一次。若 $|S|=n$，即人人都有伴侣，则称 $S$ 为**完美匹配**。
+```{python}
+#| label: fig-pref-tables
+#| fig-cap: "稳定匹配的输入：医院对学生的排名（左），学生对医院的排名（右）。颜色越深表示越靠前。"
+#| echo: false
+#| warning: false
+#| message: false
 
-仅有完美匹配还不够：若存在一对男女，双方都严格更愿意彼此而不是当前伴侣，他们就有动机「私奔」。形式化地，给定完美匹配 $S$，若 $(m,w)\notin S$，但
+hosp_pref = {
+    "A": ["X", "Y", "Z"],
+    "B": ["Y", "X", "Z"],
+    "C": ["X", "Y", "Z"],
+}
+stu_pref = {
+    "X": ["B", "A", "C"],
+    "Y": ["A", "B", "C"],
+    "Z": ["A", "B", "C"],
+}
 
-- $m$ 偏好 $w$ 胜过自己在 $S$ 中的伴侣，并且
-- $w$ 偏好 $m$ 胜过自己在 $S$ 中的伴侣，
+fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.2))
+for ax, data, row_label, col_order, title in [
+    (axes[0], hosp_pref, "医院", ["第1志愿", "第2志愿", "第3志愿"], "医院的偏好"),
+    (axes[1], stu_pref, "学生", ["第1志愿", "第2志愿", "第3志愿"], "学生的偏好"),
+]:
+    rows = list(data.keys())
+    ax.set_xlim(-0.5, 3.5)
+    ax.set_ylim(-0.5, len(rows) - 0.5)
+    ax.set_xticks([0, 1, 2])
+    ax.set_xticklabels(col_order, fontsize=9)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels(rows, fontsize=11)
+    ax.invert_yaxis()
+    ax.set_title(title, fontsize=12)
+    colors = ["#0F766E", "#5EEAD4", "#CCFBF1"]
+    for i, r in enumerate(rows):
+        for j, name in enumerate(data[r]):
+            ax.add_patch(
+                mpatches.FancyBboxPatch(
+                    (j - 0.4, i - 0.35),
+                    0.8,
+                    0.7,
+                    boxstyle="round,pad=0.02,rounding_size=0.08",
+                    facecolor=colors[j],
+                    edgecolor="#134E4A",
+                    linewidth=1.0,
+                )
+            )
+            ax.text(j, i, name, ha="center", va="center", fontsize=12, color="#042F2E", fontweight="bold")
+    ax.tick_params(length=0)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+fig.tight_layout()
+```
 
-则称 $(m,w)$ 是相对于 $S$ 的一个**不稳定对**。不含任何不稳定对的完美匹配，叫做**稳定匹配**。
+一个**匹配**就是若干互不冲突的配对：每个人至多出现一次。若人人都有伴侣，则称为**完美匹配**。下图左边是「边很多、但还没选定配对」的完全二分关系示意；右边是其中一个完美匹配（粗线）。
 
-稳定匹配问题因此是：给定双方偏好，求一个稳定匹配。注意：同一实例可以有多个稳定匹配；也正因为如此，后面才会追问「算法究竟挑出了哪一个」。
+```{python}
+#| label: fig-perfect-matching
+#| fig-cap: "左：所有可配对关系；右：一个完美匹配。稳定匹配问题还要在完美匹配中继续筛掉「双方都想私奔」的情况。"
+#| echo: false
+#| warning: false
+#| message: false
+
+left = ["A", "B", "C"]
+right = ["X", "Y", "Z"]
+all_edges = [(h, s) for h in left for s in right]
+fig, axes = plt.subplots(1, 2, figsize=(8.0, 3.4))
+_draw_bipartite(axes[0], left, right, all_edges, match=[], title="全部可能的配对")
+_draw_bipartite(
+    axes[1],
+    left,
+    right,
+    all_edges,
+    match=[("A", "Z"), ("B", "Y"), ("C", "X")],
+    title="一个完美匹配",
+)
+handles = [
+    Line2D([0], [0], color="#CBD5E1", lw=1.5, label="未选中的边"),
+    Line2D([0], [0], color="#0F766E", lw=2.5, label="匹配边"),
+]
+fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=9)
+fig.tight_layout(rect=[0, 0.06, 1, 1])
+```
+
+仅有完美匹配还不够。若存在一对「当前并未匹配、但双方都更愿意彼此」的人，他们就有动机离开现任——这叫做**不稳定对**。不含任何不稳定对的完美匹配，才叫**稳定匹配**。
+
+```{python}
+#| label: fig-unstable-pair
+#| fig-cap: "同一完美匹配上的不稳定对：实线是当前匹配，红色虚线是 A 与 Y——双方都更喜欢彼此，因此这对匹配不稳定。"
+#| echo: false
+#| warning: false
+#| message: false
+
+fig, ax = plt.subplots(figsize=(5.2, 3.5))
+_draw_bipartite(
+    ax,
+    left,
+    right,
+    all_edges,
+    match=[("A", "Z"), ("B", "Y"), ("C", "X")],
+    unstable=[("A", "Y")],
+    title="不稳定对示意",
+)
+handles = [
+    Line2D([0], [0], color="#0F766E", lw=2.5, label="当前匹配"),
+    Line2D([0], [0], color="#DC2626", lw=2.2, ls="--", label="不稳定对"),
+]
+ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=2, frameon=False, fontsize=9)
+fig.tight_layout()
+```
+
+对照偏好表即可读出原因：医院 $A$ 的名单是 $X>Y>Z$，因此更喜欢 $Y$ 而不是当前的 $Z$；学生 $Y$ 的名单是 $A>B>C$，因此更喜欢 $A$ 而不是当前的 $B$。两人一拍即合，现有匹配站不住。
 
 ```{dot}
 //| label: fig-stable-def
-//| fig-cap: "稳定匹配的判定结构：先要求完美匹配，再排除一切双方都更愿彼此的不稳定对。"
+//| fig-cap: "判定流程：先形成完美匹配，再检查是否存在不稳定对。"
 //| fig-width: 6.5
 
 digraph stable_def {
@@ -61,39 +234,155 @@ digraph stable_def {
 }
 ```
 
-## 两个小例子
+## 两个小例子：稳定匹配可以唯一，也可以不唯一
 
-先看一个「双方意见高度一致」的二对二实例。设 $m$ 与 $m'$ 都把 $w$ 排在 $w'$ 之前，而 $w$ 与 $w'$ 都把 $m$ 排在 $m'$ 之前。此时唯一的稳定匹配是 $\{(m,w),(m',w')\}$：另一组完美匹配 $\{(m',w),(m,w')\}$ 会立刻出现不稳定对 $(m,w)$。
+先看「双方意见高度一致」的二对二：两边都更认同一组「明星配对」。此时只有一组稳定匹配；另一组完美匹配会立刻冒出不稳定对。
 
-再看一个「男方偏好与女方偏好完全打架」的例子：
+```{python}
+#| label: fig-agree-example
+#| fig-cap: "意见一致时：左图是唯一的稳定匹配；右图的交叉配对会被红色虚线指出的不稳定对拆掉。"
+#| echo: false
+#| warning: false
+#| message: false
 
-- $m$ 偏好 $w$ 胜过 $w'$，$m'$ 偏好 $w'$ 胜过 $w$；
-- $w$ 偏好 $m'$ 胜过 $m$，$w'$ 偏好 $m$ 胜过 $m'$。
+L2, R2 = ["m", "m'"], ["w", "w'"]
+edges2 = [(a, b) for a in L2 for b in R2]
+fig, axes = plt.subplots(1, 2, figsize=(8.0, 3.0))
+_draw_bipartite(axes[0], L2, R2, edges2, match=[("m", "w"), ("m'", "w'")], title="稳定：各得所好")
+_draw_bipartite(
+    axes[1],
+    L2,
+    R2,
+    edges2,
+    match=[("m'", "w"), ("m", "w'")],
+    unstable=[("m", "w")],
+    title="不稳定：交叉配对",
+)
+fig.tight_layout()
+```
 
-这里两组完美匹配都是稳定的：$\{(m,w),(m',w')\}$ 让两位男子都拿到各自第一选择；$\{(m',w),(m,w')\}$ 则让两位女子都拿到各自第一选择。这说明稳定匹配不必唯一，也提示后面「谁提出、谁接受」会决定落到哪一个稳定匹配上。
+再看「男方偏好与女方偏好完全打架」：两组完美匹配都稳定——一组让男方全体满意，一组让女方全体满意。
 
-Wayne 讲义里常用的三医院三学生例子，也便于直观核对「不稳定对」：匹配 $\{A{-}Z,\,B{-}Y,\,C{-}X\}$ 中，$A$ 与 $Y$ 可以构成不稳定对，因为双方都更愿彼此；而 $\{A{-}X,\,B{-}Y,\,C{-}Z\}$ 则是稳定的。
+```{python}
+#| label: fig-conflict-example
+#| fig-cap: "偏好冲突时存在两个稳定匹配：左为男方最优，右为女方最优。Gale–Shapley 由谁提出，就会落到其中一侧。"
+#| echo: false
+#| warning: false
+#| message: false
+
+fig, axes = plt.subplots(1, 2, figsize=(8.0, 3.0))
+_draw_bipartite(axes[0], L2, R2, edges2, match=[("m", "w"), ("m'", "w'")], title="稳定匹配：男方更满意")
+_draw_bipartite(axes[1], L2, R2, edges2, match=[("m'", "w"), ("m", "w'")], title="稳定匹配：女方更满意")
+fig.tight_layout()
+```
+
+回到三对三例子：把不稳定的 $\{A{-}Z,\,B{-}Y,\,C{-}X\}$ 换成 $\{A{-}X,\,B{-}Y,\,C{-}Z\}$，就得到一个稳定匹配。
+
+```{python}
+#| label: fig-stable-abc
+#| fig-cap: "三对三实例中的一个稳定匹配。对照偏好表可以逐对检查：没有任何「双方都更想在一起」的非匹配边。"
+#| echo: false
+#| warning: false
+#| message: false
+
+fig, ax = plt.subplots(figsize=(4.8, 3.4))
+_draw_bipartite(
+    ax,
+    left,
+    right,
+    all_edges,
+    match=[("A", "X"), ("B", "Y"), ("C", "Z")],
+    title="稳定匹配示例",
+)
+fig.tight_layout()
+```
 
 ## 为何需要双边结构
 
-若取消「男 / 女」这种天然二分，改成 $2n$ 个人两两配对的**稳定室友问题**，稳定匹配就未必存在。经典四人对例：$A$ 的偏好是 $B>C>D$，$B$ 是 $C>A>D$，$C$ 是 $A>B>D$，而 $D$ 随便排。三种完美匹配里，总会出现一对双方都更愿意彼此的室友。因此，「总存在稳定匹配」并不是任意配对问题的常识，而是双边匹配设定下的一条定理；证明途径就是构造算法。
+若取消「男 / 女」这种天然二分，改成 $2n$ 个人两两配对的**稳定室友问题**，稳定匹配就未必存在。下图是经典四人反例的偏好环：无论怎么完美配对，环上总会剩下一对双方更愿意彼此的人。
+
+```{python}
+#| label: fig-roommate
+#| fig-cap: "稳定室友问题的四人反例：A、B、C 形成偏好环，D 落在外侧。三种完美匹配都不稳定。"
+#| echo: false
+#| warning: false
+#| message: false
+
+fig, ax = plt.subplots(figsize=(5.2, 4.2))
+ax.set_xlim(-1.4, 1.4)
+ax.set_ylim(-1.5, 1.5)
+ax.set_aspect("equal")
+ax.axis("off")
+
+pos = {
+    "A": (0.0, 1.0),
+    "B": (-1.0, -0.2),
+    "C": (1.0, -0.2),
+    "D": (0.0, -1.15),
+}
+# preference cycle A->B->C->A
+cycle = [("A", "B"), ("B", "C"), ("C", "A")]
+for u, v in cycle:
+    ax.annotate(
+        "",
+        xy=pos[v],
+        xytext=pos[u],
+        arrowprops=dict(arrowstyle="->", color="#DC2626", lw=2.0, connectionstyle="arc3,rad=0.18"),
+    )
+for name, (x, y) in pos.items():
+    color = "#FEE2E2" if name != "D" else "#E2E8F0"
+    ec = "#B91C1C" if name != "D" else "#64748B"
+    ax.add_patch(plt.Circle((x, y), 0.22, color=color, ec=ec, lw=1.6, zorder=3))
+    ax.text(x, y, name, ha="center", va="center", fontsize=13, fontweight="bold", zorder=4)
+
+ax.text(0, 1.35, "更想与下一箭头的人做室友", ha="center", fontsize=10, color="#7F1D1D")
+ax.text(0, -1.45, "无论 A-B / A-C / B-C 哪一对成室友，环上都会剩不稳定对", ha="center", fontsize=9, color="#475569")
+fig.tight_layout()
+```
+
+因此，「总存在稳定匹配」并不是任意配对问题的常识，而是**双边**设定下的定理；证明途径就是构造算法。
 
 ## Gale–Shapley 延期接受
 
-Gale 与 Shapley（1962）给出的算法，核心不是一次敲定终身，而是允许「订婚」这种中间状态：女子可以暂时接受，以后再遇到更喜欢的男子时「悔婚」；男子按偏好从高到低求婚，永不向同一女子重复求婚。
+Gale 与 Shapley（1962）的算法允许「订婚」这种中间状态：女方可以暂时接受，以后遇到更喜欢的男方再「悔婚」；男方按偏好从高到低求婚，同一人绝不重复求。
 
-伪代码（男子提出版本）如下。
+```{python}
+#| label: fig-gs-snapshot
+#| fig-cap: "算法中途的一帧：实线是当前订婚；虚线箭头表示自由的医院 C 正在向尚未求过的最高志愿学生求婚，对方将决定接受还是拒绝。"
+#| echo: false
+#| warning: false
+#| message: false
 
-1. 起初所有人自由。
-2. 当存在自由男子 $m$，且 $m$ 尚未向所有女子求过婚时：
-   - 令 $w$ 为 $m$ 尚未求过婚的女子中，排名最高者；
-   - 若 $w$ 自由，则 $(m,w)$ 订婚；
-   - 若 $w$ 已与 $m'$ 订婚：若 $w$ 更偏好 $m'$，则拒绝 $m$；否则改与 $m$ 订婚，$m'$ 重新变为自由。
-3. 当不再有这样的自由男子时，把所有订婚对固定为最终匹配并返回。
+fig, ax = plt.subplots(figsize=(5.4, 3.6))
+_draw_bipartite(
+    ax,
+    left,
+    right,
+    all_edges,
+    match=[("A", "X"), ("B", "Y")],
+    title="延期接受：订婚可升级",
+)
+# proposal C -> X (X already engaged)
+ax.annotate(
+    "",
+    xy=(1, 2),
+    xytext=(0, 0),
+    arrowprops=dict(arrowstyle="->", color="#D97706", lw=2.2, ls="--"),
+)
+ax.text(0.35, 0.85, "求婚", color="#B45309", fontsize=10)
+handles = [
+    Line2D([0], [0], color="#0F766E", lw=2.5, label="当前订婚"),
+    Line2D([0], [0], color="#D97706", lw=2.0, ls="--", label="正在求婚"),
+]
+ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=2, frameon=False, fontsize=9)
+fig.tight_layout()
+```
+
+男子提出版本的主循环如下。
 
 ```{dot}
 //| label: fig-gs-flow
-//| fig-cap: "Gale–Shapley 男子提出版的主循环：自由男子按偏好向下求婚，女子只升不降地更换订婚对象。"
+//| fig-cap: "Gale–Shapley 男子提出版：自由男子按偏好向下求婚，女子只升不降地更换订婚对象。"
 //| fig-width: 7.2
 
 digraph gs {
@@ -140,39 +429,46 @@ digraph gs {
 }
 ```
 
-算法有两条贯穿全程的单调性，后面的正确性几乎都建立在它们之上：
+两条单调性贯穿全程：
 
-- 对任意女子 $w$：一旦她第一次收到求婚并订婚，之后就再也不会变回自由；她的订婚对象在她的偏好序上只会越来越好。
-- 对任意男子 $m$：他按偏好从高到低求婚，因此他所求过的女子序列在他自己的列表上只会越来越差。
+- 女方一旦订婚，就再也不会变回自由；订婚对象在她的列表上只会越来越好。
+- 男方按偏好从高到低求婚，所求对象只会越来越差。
 
 ## 正确性：停机、完美、稳定
 
-先说明停机。每一次主循环都对应一次「某男子向某女子第一次求婚」。可能的求婚对至多 $n^2$ 个，而每次循环严格增加已发生过的求婚对数目，因此循环次数至多 $n^2$。这个界是紧的：存在偏好列表，使得执行接近 $n^2$ 次求婚。
+每一次主循环都是「某男子向某女子第一次求婚」。可能的求婚对至多 $n^2$ 个，故循环至多 $n^2$ 次。终止时若还有自由男子，则他已向所有女子求过婚，但女方单调性又迫使每位女子都已订婚——人数对不上，矛盾。故输出必为完美匹配。
 
-再说明输出一定是完美匹配。订婚对集合在任何时刻都是匹配。若终止时仍有自由男子 $m$，则 $m$ 必定已经向所有女子求过婚（否则循环不会退出）。但由女子一侧的单调性，每位女子此时都已订婚，于是应有 $n$ 位订婚男子；这与「$m$ 仍自由」矛盾。故终止时无人自由，$S$ 是完美匹配。
-
-最后证明稳定性。设 $S$ 中有 $(m,w)$ 与 $(m',w')$，并假设 $(m,w')$ 是不稳定对，即 $m$ 更喜欢 $w'$、$w'$ 更喜欢 $m$。在算法执行中，$m$ 的最后一次求婚对象是 $w$。若 $m$ 从未向 $w'$ 求过婚，则 $w$ 在 $m$ 的列表上应高于 $w'$，与「$m$ 更喜欢 $w'$」矛盾。若 $m$ 曾经向 $w'$ 求过婚，则 $w'$ 当时拒绝了他（立刻拒绝或后来悔婚），说明 $w'$ 当时改持有某个她更喜欢的对象；再由女子单调性，$w'$ 的最终伴侣只会更好，因而她不可能最终更喜欢 $m$。两种情形都导致矛盾，故 $S$ 稳定。
-
-于是得到：对任意偏好实例，稳定匹配总存在，并且 Gale–Shapley 算法在 $O(n^2)$ 次求婚内构造出一个。
+稳定性用反证：若存在不稳定对 $(m,w')$，则 $m$ 要么从未向 $w'$ 求过婚（与「他更喜欢 $w'$」矛盾），要么求过却被拒绝（女方单调性保证她的最终对象不会比拒绝 $m$ 时更差，因而不会最终更喜欢 $m$）。于是任意偏好实例都存在稳定匹配，且算法在 $O(n^2)$ 次求婚内给出一个。
 
 ## 男方最优与女方最劣
 
-算法在实现上是「异步」的：只要还有合格的自由男子，选哪一位先求婚都可以。不同执行顺序会不会给出不同匹配？答案是否定的。证明采用「唯一刻画」而不是逐一比对所有交错次序。
+谁先求婚，决定了落到哪一个稳定匹配。下图把同一「偏好冲突」实例的两种结果并排放：男子提出得到左侧，女子提出得到右侧。
 
-称女子 $w$ 是男子 $m$ 的**有效伴侣**，若存在某个稳定匹配包含 $(m,w)$。在 $m$ 的全部有效伴侣中，他最喜欢的那位叫做**最佳有效伴侣**，记作 $\mathrm{best}(m)$。令
+```{python}
+#| label: fig-optimal-sides
+#| fig-cap: "提出方最优、接受方最劣：左是男子提出版的结果，右是女子提出版的结果。"
+#| echo: false
+#| warning: false
+#| message: false
+
+fig, axes = plt.subplots(1, 2, figsize=(8.0, 3.1))
+_draw_bipartite(axes[0], L2, R2, edges2, match=[("m", "w"), ("m'", "w'")], title="男子提出：男方最优")
+_draw_bipartite(axes[1], L2, R2, edges2, match=[("m'", "w"), ("m", "w'")], title="女子提出：女方最优")
+fig.tight_layout()
+```
+
+形式化地说：称 $w$ 是 $m$ 的**有效伴侣**，若某个稳定匹配包含 $(m,w)$；其中 $m$ 最喜欢的那位记作 $\mathrm{best}(m)$。男子提出版 Gale–Shapley 的任意执行都返回
 
 $$
-S^*=\bigl\{\,(m,\mathrm{best}(m))\,:\,m\in M\,\bigr\}.
+S^*=\bigl\{\,(m,\mathrm{best}(m))\,:\,m\in M\,\bigr\},
 $$
 
-可以证明：任意一次男子提出版 Gale–Shapley 执行，返回的都恰好是 $S^*$。因此，$S^*$ 本身一定是稳定匹配；同时，每位男子都同时拿到了「所有稳定匹配里对自己最好的可能伴侣」——没有任何一位男子能在另一个稳定匹配里希望得到更好结果。
-
-对女子一侧，结论对称地变糟。在 $S^*$ 中，每位女子都匹配到自己的**最差有效伴侣**。直观说法是：提出的一方集体最优，接受的一方集体最劣。把男女角色对调、改由女子提出，就会得到女方最优、男方最劣的那一个稳定匹配。开篇那个「偏好完全打架」的二对二例子，正是这一一般现象的最小模型。
+因此每位男子同时拿到「所有稳定匹配里对自己最好的可能伴侣」，而每位女子在 $S^*$ 中拿到的是自己的最差有效伴侣。
 
 ## 现实背景与推广
 
-美国住院医师匹配计划（NRMP）在 Gale–Shapley 论文发表前约十年，就已经用同类想法做集中撮合；后来的改版转向医学生最优，并处理情侣联报等约束。Wayne 讲义还指出：允许「某人把某人列为不可接受」、医院名额多于一、双方人数不等时，稳定匹配仍可通过 Gale–Shapley 的直接推广得到；但若加入情侣等互补约束，稳定匹配就不再保证存在。2012 年诺贝尔经济学奖授予 Lloyd Shapley 与 Alvin Roth，正是表彰稳定匹配理论及其市场机制设计。
+美国住院医师匹配计划（NRMP）在 Gale–Shapley 论文发表前约十年就已用同类想法做集中撮合；后来的改版转向医学生最优，并处理情侣联报等约束。允许「不可接受」、医院多招、双方人数不等时，稳定匹配仍可通过算法的直接推广得到；加入情侣等互补约束后则不再保证存在。2012 年诺贝尔经济学奖授予 Lloyd Shapley 与 Alvin Roth，正是表彰稳定匹配理论及其市场机制设计。
 
-本书第一章习题 4、习题 5 分别把设定推广到「医院多招、学生过剩」与「偏好允许并列」；对应题面已整理在本栏目中。
+本书第一章习题 4、习题 5 分别推广到「医院多招、学生过剩」与「偏好允许并列」；对应题面已整理在本栏目中。
 
 出处：Jon Kleinberg，Éva Tardos，《Algorithm Design》第 1.1 节；Kevin Wayne，Stable Matching 讲义。

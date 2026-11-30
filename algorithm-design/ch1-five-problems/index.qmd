@@ -4,13 +4,42 @@ date: "2026-11-30"
 description: "Kleinberg 与 Tardos《Algorithm Design》第 1.2 节：区间调度、带权区间调度、二分图匹配、独立集与竞争选址，作为全书难度阶梯上的五个里程碑。"
 ---
 
-稳定匹配展示了「形式化 → 设计算法 → 证明正确性与效率」的完整闭环。第 1.2 节故意挑选另外五个彼此相似、难度却相差很远的问题，当作全书的路标：前三个可以高效求解，但用到的技术层层加深；第四个标志着「我们相信不存在高效算法」的转折；第五个则提示一类可能更难的问题。材料依据《Algorithm Design》第 1.2 节。
+```{python}
+#| label: setup
+#| echo: false
+#| output: false
+#| warning: false
+#| message: false
+
+import warnings
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+from matplotlib import font_manager
+from matplotlib.lines import Line2D
+
+warnings.filterwarnings("ignore")
+
+_font_files = [
+    Path(r"C:\Windows\Fonts\msyh.ttc"),
+    Path(r"C:\Windows\Fonts\simhei.ttf"),
+]
+_cjk_path = next((p for p in _font_files if p.exists()), None)
+if _cjk_path is not None:
+    font_manager.fontManager.addfont(str(_cjk_path))
+    _cjk_name = font_manager.FontProperties(fname=str(_cjk_path)).get_name()
+    plt.rcParams["font.family"] = "sans-serif"
+    plt.rcParams["font.sans-serif"] = [_cjk_name, "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
+plt.rcParams["mathtext.fontset"] = "dejavusans"
+```
+
+稳定匹配展示了「形式化 → 设计算法 → 证明正确性与效率」的完整闭环。第 1.2 节故意挑选另外五个彼此相似、难度却相差很远的问题，当作全书的路标。下面每一类都先画「题目长什么样」，再点明它对应后面哪一种算法技术。材料依据《Algorithm Design》第 1.2 节。
 
 ## 为什么要先认识这五个问题
 
-算法课里真正要练的，往往不是记住某道题的答案，而是学会辨认问题属于哪一类，以及题面的细微改动会怎样把难度抬上去。下面五个问题在表面上都很像「在约束下做选择」，但各自对应后面不同章节的主线：贪心、动态规划、增广 / 网络流、NP 完全性，以及 PSPACE 完全性。
-
-讨论中会用到一点图的语言。图 $G=(V,E)$ 由结点集 $V$ 与边集 $E$ 组成；每条边连接两个结点，用来编码「二者之间有关系」。本章稍后几节以及第 3 章会更系统地展开；这里只要能把「冲突」「可行配对」画成边即可。
+五个问题表面上都很像「在约束下做选择」，但计算难度可以差出几个数量级。先记住这张难度阶梯：
 
 ```{dot}
 //| label: fig-five-ladder
@@ -45,38 +74,19 @@ digraph ladder {
 }
 ```
 
-## 区间调度
+讨论中会用到一点图的语言：结点表示对象，边表示「二者有关系 / 有冲突 / 可以配对」。第 3 章会系统展开；这里只要能把约束画出来即可。
 
-资源只有一份——教室、机时或仪器——同一时刻至多服务一个请求。每个请求 $i$ 给出区间 $[s_i,f_i]$（$s_i<f_i$）。两个请求相容，当且仅当区间不交叠：要么 $f_i\le s_j$，要么 $f_j\le s_i$。目标是选出尽可能多的两两相容请求。
+## 区间调度：同一资源上尽量多接单
+
+资源只有一份——教室、机时或仪器——同一时刻至多服务一个请求。每个请求是时间轴上的一段区间。目标：**选出尽可能多的互不重叠区间**。
 
 ```{python}
 #| label: fig-interval
-#| fig-cap: "区间调度的一个实例：灰线是全部请求，蓝线是按最早结束时间选出的最大相容子集（大小为 4）。"
+#| fig-cap: "区间调度实例。灰线是全部请求；蓝线是按「最早结束」贪心得到的最大相容子集（4 个）。重叠的灰线不能同时选。"
 #| echo: false
 #| warning: false
 #| message: false
 
-import warnings
-from pathlib import Path
-
-import matplotlib.pyplot as plt
-from matplotlib import font_manager
-
-warnings.filterwarnings("ignore")
-
-_font_files = [
-    Path(r"C:\Windows\Fonts\msyh.ttc"),
-    Path(r"C:\Windows\Fonts\simhei.ttf"),
-]
-_cjk_path = next((p for p in _font_files if p.exists()), None)
-if _cjk_path is not None:
-    font_manager.fontManager.addfont(str(_cjk_path))
-    _cjk_name = font_manager.FontProperties(fname=str(_cjk_path)).get_name()
-    plt.rcParams["font.family"] = "sans-serif"
-    plt.rcParams["font.sans-serif"] = [_cjk_name, "DejaVu Sans"]
-plt.rcParams["axes.unicode_minus"] = False
-
-# (start, finish, selected?)
 intervals = [
     (0, 3, False),
     (1, 4, False),
@@ -92,12 +102,16 @@ intervals = [
     (11, 14, True),
 ]
 
-fig, ax = plt.subplots(figsize=(7.2, 3.6))
+fig, ax = plt.subplots(figsize=(7.4, 3.8))
 for i, (s, f, chosen) in enumerate(intervals):
     color = "#0F766E" if chosen else "#A8A29E"
-    lw = 3.2 if chosen else 1.8
-    ax.hlines(i, s, f, colors=color, linewidth=lw)
-    ax.plot([s, f], [i, i], "o", color=color, markersize=4)
+    lw = 3.4 if chosen else 1.8
+    ax.hlines(i, s, f, colors=color, linewidth=lw, zorder=2)
+    ax.plot([s, f], [i, i], "o", color=color, markersize=4, zorder=3)
+
+# shade a busy window
+ax.axvspan(3.5, 5.5, color="#FEF3C7", alpha=0.55, zorder=0)
+ax.text(4.5, len(intervals) - 0.3, "这段时间冲突密集", ha="center", fontsize=9, color="#92400E")
 
 ax.set_xlabel("时间")
 ax.set_ylabel("请求编号")
@@ -107,152 +121,323 @@ ax.set_xlim(-0.5, 14.5)
 ax.grid(axis="x", linestyle=":", alpha=0.4)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
+handles = [
+    Line2D([0], [0], color="#A8A29E", lw=2, label="未选请求"),
+    Line2D([0], [0], color="#0F766E", lw=3, label="最优相容子集"),
+]
+ax.legend(handles=handles, loc="lower right", frameon=False, fontsize=9)
 fig.tight_layout()
 ```
 
-这个问题有一个出人意料地简单、却被证明正确的解法：按**结束时间**非降排序，然后从前到后贪心选取——只要与已选集合相容就收下。这类「只看局部规则、不做显式前瞻」的策略，是第 4 章贪心算法的原型。一旦贪心对所有实例都最优，通常说明问题结构比表面看起来更整齐。
+正确的贪心规则出奇地简单：按**结束时间**非降排序，能选就选。它是第 4 章贪心算法的原型——「只看局部规则、不做显式前瞻」，却能对所有实例最优。
 
-## 带权区间调度
+## 带权区间调度：接单数换成收益
 
-若每个区间再附一个正权重 $v_i$（可以理解为承接该请求的收益），目标改为：在相容约束下最大化权重之和。当所有 $v_i=1$ 时，退化为普通区间调度；但权重任意时，局面大不相同。例如若某一个 $v_1$ 超过其余全部权重之和，最优解就必须收下区间 $1$，无论它与多少区间冲突——算法必须对数值极度敏感，又要在权重全为 $1$ 时自动退化回计数版本。
+每个区间再挂一个正权重（收益）。目标从「个数最多」变成「收益之和最大」。下图刻意构造了一个「贪心数个数会选错」的例子：短区间多、但总收益不如收下中间那一段重的。
 
-这时很难再指望一条「扫一遍就做对」的贪心规则。书中指向的技术是**动态规划**：用紧凑的表格记录「前若干个区间上的最优值」，再回溯构造解。权重的出现，把同一几何对象从贪心世界推进到第 6 章的动态规划世界。
+```{python}
+#| label: fig-weighted-interval
+#| fig-cap: "带权区间：数字是收益。若只按结束时间贪心个数，可能收下三个浅色短区间（总收益 6）；最优却是收下中间深色长区间（收益 10）。"
+#| echo: false
+#| warning: false
+#| message: false
 
-## 二分图匹配
+# (start, finish, weight, is_opt)
+items = [
+    (0, 2, 2, False),
+    (2.2, 4.2, 2, False),
+    (4.4, 6.4, 2, False),
+    (0.8, 5.8, 10, True),
+    (6.6, 8.5, 3, False),
+]
 
-回顾稳定匹配：匹配是「每人至多出现一次的若干男女对」，完美匹配则要求人人成对。把同样的语言放到图上：若结点集可剖分为 $X$ 与 $Y$，且每条边恰有一端在 $X$、一端在 $Y$，则称图为**二分图**。图中的匹配是边子集，使得每个结点至多关联其中一条边；完美匹配要求每个结点恰好关联一条。
+fig, ax = plt.subplots(figsize=(7.4, 2.8))
+for i, (s, f, w, opt) in enumerate(items):
+    color = "#0F766E" if opt else "#94A3B8"
+    ax.barh(i, f - s, left=s, height=0.55, color=color, edgecolor="#134E4A", linewidth=1.0)
+    ax.text((s + f) / 2, i, f"收益 {w}", ha="center", va="center", color="white", fontsize=11, fontweight="bold")
 
-稳定匹配相当于在「完全二分图」上再叠加偏好。这里不再谈偏好，但允许边集任意：只有某些 $x\in X$ 与 $y\in Y$ 之间存在边。问题变为：给定二分图，求基数最大的匹配；当 $|X|=|Y|=n$ 时，完美匹配存在当且仅当最大匹配大小为 $n$。
+ax.set_yticks(range(len(items)))
+ax.set_yticklabels([f"区间 {i+1}" for i in range(len(items))])
+ax.set_xlabel("时间")
+ax.set_xlim(-0.2, 9)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+ax.text(7.2, 3.15, "最优：只选这一条", color="#0F766E", fontsize=9)
+fig.tight_layout()
+```
+
+当某一个权重超过其余全部之和时，最优解必须收下它，无论冲突多少——算法必须对数值极度敏感。这时很难再指望「扫一遍就对」的贪心；需要的是**动态规划**（第 6 章）：用表格累积「前若干区间上的最优收益」。
+
+## 二分图匹配：谁能和谁配对
+
+结点分成左右两部 $X$、$Y$，边只出现在左右之间。一个匹配是互不抢人的若干条边；目标是边数尽量多。与稳定匹配不同：这里**没有偏好**，但边集可以很稀疏——不是人人都能配对。
+
+```{python}
+#| label: fig-bipartite-match
+#| fig-cap: "左：全部可行边（工作—机器 / 教师—课程）。右：一个最大匹配（粗线）。灰点若存在，说明还没人配对成功。"
+#| echo: false
+#| warning: false
+#| message: false
+
+def draw_bipartite(ax, left, right, edges, match, title):
+    ax.set_xlim(-0.35, 1.35)
+    ax.set_ylim(-0.45, max(len(left), len(right)) - 0.55)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    ax.set_title(title, fontsize=11)
+    ly = {n: len(left) - 1 - i for i, n in enumerate(left)}
+    ry = {n: len(right) - 1 - i for i, n in enumerate(right)}
+    mset = set(match)
+    for a, b in edges:
+        style = dict(color="#0F766E", lw=2.8, zorder=2) if (a, b) in mset else dict(color="#CBD5E1", lw=1.1, zorder=1)
+        ax.plot([0, 1], [ly[a], ry[b]], **style)
+    for n, y in ly.items():
+        ax.add_patch(plt.Circle((0, y), 0.12, color="#DBEAFE", ec="#1D4ED8", lw=1.4, zorder=4))
+        ax.text(0, y, n, ha="center", va="center", fontsize=10, zorder=5)
+    for n, y in ry.items():
+        ax.add_patch(plt.Circle((1, y), 0.12, color="#FCE7F3", ec="#BE185D", lw=1.4, zorder=4))
+        ax.text(1, y, n, ha="center", va="center", fontsize=10, zorder=5)
+    ax.text(0, -0.35, "工作 X", ha="center", fontsize=9, color="#1D4ED8")
+    ax.text(1, -0.35, "机器 Y", ha="center", fontsize=9, color="#BE185D")
+
+X = ["x1", "x2", "x3", "x4"]
+Y = ["y1", "y2", "y3", "y4"]
+E = [
+    ("x1", "y1"), ("x1", "y2"),
+    ("x2", "y2"), ("x2", "y3"),
+    ("x3", "y1"), ("x3", "y4"),
+    ("x4", "y3"), ("x4", "y4"),
+]
+M = [("x1", "y1"), ("x2", "y2"), ("x3", "y4"), ("x4", "y3")]
+
+fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.6))
+draw_bipartite(axes[0], X, Y, E, [], "可行关系")
+draw_bipartite(axes[1], X, Y, E, M, "最大匹配")
+handles = [
+    Line2D([0], [0], color="#CBD5E1", lw=1.5, label="未匹配边"),
+    Line2D([0], [0], color="#0F766E", lw=2.5, label="匹配边"),
+]
+fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=9)
+fig.tight_layout(rect=[0, 0.06, 1, 1])
+```
+
+高效算法的关键动作是找**增广路**：从未匹配点出发，交替走「非匹配边 / 匹配边」，最后再连到另一个未匹配点；把路上的边「翻转」后，匹配会多一条。这正是第 7 章网络流的核心构件。
+
+```{python}
+#| label: fig-augmenting-path
+#| fig-cap: "增广示意。左：当前匹配只有一条边。中：一条增广路（虚线为非匹配边，实线为匹配边）。右：翻转后匹配变大。"
+#| echo: false
+#| warning: false
+#| message: false
+
+fig, axes = plt.subplots(1, 3, figsize=(9.2, 3.0))
+Xs, Ys = ["a", "b"], ["u", "v"]
+edges = [("a", "u"), ("a", "v"), ("b", "u")]
+
+draw_bipartite(axes[0], Xs, Ys, edges, [("a", "u")], "匹配大小 1")
+# middle: highlight augmenting path b-u-a-v
+ax = axes[1]
+ax.set_xlim(-0.35, 1.35)
+ax.set_ylim(-0.45, 1.45)
+ax.set_aspect("equal")
+ax.axis("off")
+ax.set_title("增广路", fontsize=11)
+posL = {"a": 1, "b": 0}
+posR = {"u": 1, "v": 0}
+# non-match b-u, match a-u, non-match a-v
+ax.plot([0, 1], [posL["b"], posR["u"]], color="#D97706", lw=2.4, ls="--", zorder=2)
+ax.plot([0, 1], [posL["a"], posR["u"]], color="#0F766E", lw=2.8, zorder=2)
+ax.plot([0, 1], [posL["a"], posR["v"]], color="#D97706", lw=2.4, ls="--", zorder=2)
+for n, y in posL.items():
+    ax.add_patch(plt.Circle((0, y), 0.12, color="#DBEAFE", ec="#1D4ED8", lw=1.4, zorder=4))
+    ax.text(0, y, n, ha="center", va="center", fontsize=10, zorder=5)
+for n, y in posR.items():
+    ax.add_patch(plt.Circle((1, y), 0.12, color="#FCE7F3", ec="#BE185D", lw=1.4, zorder=4))
+    ax.text(1, y, n, ha="center", va="center", fontsize=10, zorder=5)
+ax.text(0.5, -0.35, "b→u→a→v", ha="center", fontsize=9, color="#B45309")
+
+draw_bipartite(axes[2], Xs, Ys, edges, [("b", "u"), ("a", "v")], "匹配大小 2")
+fig.tight_layout()
+```
+
+## 独立集：选出彼此不冲突的点
+
+给定一张图，独立集要求选出的点**两两不相邻**。目标是点数尽量多。请客吃饭、彼此不和的人不能同桌，就是冲突图上的最大独立集。
+
+```{python}
+#| label: fig-independent
+#| fig-cap: "最大独立集示意。青色点两两无边，是大小为 4 的独立集；灰色点与某些青色点相邻，不能再加入。"
+#| echo: false
+#| warning: false
+#| message: false
+
+pos = {
+    1: (0.0, 1.0),
+    2: (1.0, 2.0),
+    3: (2.0, 1.0),
+    4: (1.0, 0.0),
+    5: (3.0, 2.0),
+    6: (3.0, 0.0),
+    7: (4.0, 1.0),
+}
+edges = [(1, 2), (2, 3), (3, 4), (4, 1), (2, 5), (3, 7), (5, 7), (6, 7), (4, 6)]
+indep = {1, 4, 5, 6}
+
+fig, ax = plt.subplots(figsize=(5.6, 3.6))
+ax.set_aspect("equal")
+ax.axis("off")
+for u, v in edges:
+    x1, y1 = pos[u]
+    x2, y2 = pos[v]
+    ax.plot([x1, x2], [y1, y2], color="#94A3B8", lw=1.4, zorder=1)
+for n, (x, y) in pos.items():
+    if n in indep:
+        fc, ec = "#99F6E4", "#0F766E"
+    else:
+        fc, ec = "#E2E8F0", "#64748B"
+    ax.add_patch(plt.Circle((x, y), 0.22, color=fc, ec=ec, lw=1.6, zorder=3))
+    ax.text(x, y, str(n), ha="center", va="center", fontsize=12, zorder=4)
+ax.set_xlim(-0.5, 4.5)
+ax.set_ylim(-0.5, 2.5)
+fig.tight_layout()
+```
+
+区间调度可以翻译成独立集：每个区间变成一个点，重叠就连边——独立集恰好是相容区间子集。
+
+```{python}
+#| label: fig-interval-conflict
+#| fig-cap: "从区间到冲突图：上排是四个区间，下排是对应结点；有重叠就连边。最大独立集对应最大相容区间集合。"
+#| echo: false
+#| warning: false
+#| message: false
+
+iv = [(0, 3), (2, 5), (4, 7), (6, 9)]
+fig, axes = plt.subplots(2, 1, figsize=(7.0, 3.6), gridspec_kw={"height_ratios": [1, 1.1]})
+
+ax = axes[0]
+for i, (s, f) in enumerate(iv):
+    ax.hlines(i, s, f, colors="#0F766E", linewidth=3.0)
+    ax.plot([s, f], [i, i], "o", color="#0F766E", markersize=4)
+    ax.text(-0.4, i, f"I{i+1}", ha="right", va="center", fontsize=10)
+ax.set_xlim(-1.2, 9.5)
+ax.set_ylim(-0.6, 3.6)
+ax.axis("off")
+ax.set_title("时间轴上的区间", fontsize=11, loc="left")
+
+ax = axes[1]
+cpos = {0: (0.5, 0.5), 1: (2.0, 0.5), 2: (3.5, 0.5), 3: (5.0, 0.5)}
+conflicts = [(0, 1), (1, 2), (2, 3)]
+for u, v in conflicts:
+    ax.plot([cpos[u][0], cpos[v][0]], [cpos[u][1], cpos[v][1]], color="#94A3B8", lw=1.6)
+for i, (x, y) in cpos.items():
+    ax.add_patch(plt.Circle((x, y), 0.28, color="#CCFBF1", ec="#0F766E", lw=1.5))
+    ax.text(x, y, f"I{i+1}", ha="center", va="center", fontsize=11)
+ax.set_xlim(0, 5.8)
+ax.set_ylim(-0.2, 1.2)
+ax.axis("off")
+ax.set_title("冲突图（边 = 时间重叠）", fontsize=11, loc="left")
+fig.tight_layout()
+```
+
+一般的最大独立集是 **NP 完全**的：没有已知的多项式算法，且普遍猜想不存在。但验证很容易——把候选点圈出来，检查它们之间没有边即可。**验证易、寻找难**，正是理解 NP 的入口。
+
+## 竞争选址：两人轮流抢地盘
+
+把独立集嵌进两人博弈。若干区域各有收益，相邻区域不能同时开门店（选点必须始终构成独立集）。先手 $P_1$、后手 $P_2$ 轮流占点。问：后手是否有策略，保证自己收益总和至少达到阈值 $B$？
+
+```{python}
+#| label: fig-facility
+#| fig-cap: "竞争选址的一局示意。圆内数字是区域收益；连线表示相邻（不能同时开店）。实心点表示已被某一方占据——整局过程中已占点必须保持独立集。"
+#| echo: false
+#| warning: false
+#| message: false
+
+# path-like zones with values from the book spirit
+values = [10, 1, 5, 15, 5, 1, 5, 1, 15, 10]
+n = len(values)
+fig, ax = plt.subplots(figsize=(8.4, 2.8))
+ax.set_xlim(-0.5, n - 0.5)
+ax.set_ylim(-1.1, 1.3)
+ax.axis("off")
+
+# adjacency as path
+for i in range(n - 1):
+    ax.plot([i, i + 1], [0, 0], color="#94A3B8", lw=2.0, zorder=1)
+
+# example partial play: P1 took index 3 (15), P2 took index 8 (15)
+owned = {3: "#0F766E", 8: "#BE185D"}
+for i, b in enumerate(values):
+    if i in owned:
+        fc, ec = owned[i], owned[i]
+        tc = "white"
+    else:
+        fc, ec = "#FFF7ED", "#C2410C"
+        tc = "#7C2D12"
+    ax.add_patch(plt.Circle((i, 0), 0.38, color=fc, ec=ec, lw=1.8, zorder=3))
+    ax.text(i, 0, str(b), ha="center", va="center", fontsize=11, color=tc, fontweight="bold", zorder=4)
+    ax.text(i, -0.75, f"区{i+1}", ha="center", fontsize=8, color="#64748B")
+
+ax.text(3, 0.85, "先手", ha="center", fontsize=9, color="#0F766E")
+ax.text(8, 0.85, "后手", ha="center", fontsize=9, color="#BE185D")
+ax.set_title("区域收益与相邻约束（路径图）", fontsize=11, loc="left")
+fig.tight_layout()
+```
+
+即便在很小的图上，判断后手是否有必胜策略，也往往要做「若先手走这里，后手就走那里……」的分支树；不仅难算，甚至难以写出一段短证明来说服别人。独立集虽然难求，但候选解好核验；这里连短证书都不一定存在。书中把它归入 **PSPACE 完全**——被猜想严格难于 NP 完全问题，并大量出现在博弈与规划里。
 
 ```{dot}
-//| label: fig-bipartite
-//| fig-cap: "一个小二分图：左边 $X$、右边 $Y$。最大匹配不必一眼可见；完备的算法需要系统性地增广。"
-//| fig-width: 5.5
+//| label: fig-game-tree
+//| fig-cap: "竞争选址需要搜索的博弈树（示意）：每一层换一方落子，合法位置还受独立集约束；叶子上比较后手收益是否达到 B。"
+//| fig-width: 7.0
 
-digraph bipartite {
+digraph game {
   graph [
-    rankdir=LR,
+    rankdir=TB,
     bgcolor="transparent",
     fontname="Microsoft YaHei",
-    pad="0.2",
-    nodesep="0.45",
-    ranksep="1.0",
-    splines=true
+    pad="0.15",
+    nodesep="0.25",
+    ranksep="0.35"
   ];
   node [
-    shape=circle,
-    style=filled,
+    shape=box,
+    style="rounded,filled",
     fillcolor="#E8F1F8",
     color="#1F4E79",
     fontname="Microsoft YaHei",
-    fontsize=11,
-    width="0.45",
-    height="0.45"
+    fontsize=10,
+    margin="0.08,0.05"
   ];
-  edge [color="#64748B", penwidth=1.4];
+  edge [fontname="Microsoft YaHei", fontsize=9, color="#334155"];
 
-  subgraph cluster_x {
-    label="X";
-    fontname="Microsoft YaHei";
-    color="#CBD5E1";
-    x1; x2; x3; x4;
-  }
-  subgraph cluster_y {
-    label="Y";
-    fontname="Microsoft YaHei";
-    color="#CBD5E1";
-    y1; y2; y3; y4;
-  }
+  r [label="空棋盘\n轮到先手"];
+  a [label="先手占高收益区"];
+  b [label="先手占另一侧"];
+  a1 [label="后手应对 A", fillcolor="#FCE7F3", color="#BE185D"];
+  a2 [label="后手应对 B", fillcolor="#FCE7F3", color="#BE185D"];
+  b1 [label="后手应对 C", fillcolor="#FCE7F3", color="#BE185D"];
+  leaf [label="比较后手收益与 B", fillcolor="#FEF3C7", color="#B45309"];
 
-  x1 -> y1;
-  x1 -> y2;
-  x2 -> y2;
-  x2 -> y3;
-  x3 -> y1;
-  x3 -> y4;
-  x4 -> y3;
-  x4 -> y4;
+  r -> a; r -> b;
+  a -> a1; a -> a2;
+  b -> b1;
+  a1 -> leaf;
+  a2 -> leaf;
+  b1 -> leaf;
 }
 ```
-
-应用很直接：工作与机器、教师与课程，边表示「可以胜任」。贪心与基础动态规划在这里往往不够；书中预告的高效方法是反复寻找**增广路**，把匹配一步步做大——这正是第 7 章网络流的核心构件之一。
-
-## 独立集
-
-给定图 $G=(V,E)$，结点子集 $S\subseteq V$ 称为**独立集**，若 $S$ 中任意两点都不相邻。最大独立集问题：求尽可能大的独立集。
-
-它几乎把「有两两冲突的选择」一网打尽。请朋友吃饭、彼此不和的人不能同桌，就是冲突图上的最大独立集。更关键的是：区间调度与二分图匹配都可以编码成独立集的特殊情形。
-
-- 区间调度：结点是区间，边连接交叠区间；独立集恰为相容子集。
-- 二分图匹配：把原图的每条边变成新图的一个结点，并在「共享端点的两条原边」之间连边；新图的独立集恰为原图的匹配。
-
-因此，若最大独立集有通用的高效算法，区间调度与二分图匹配将被一举解决。现状是：没有已知的多项式时间算法，并且普遍猜想不存在；它是 **NP 完全**问题的代表。暴力做法是枚举所有结点子集再检验独立性——在最坏情形下，这可能已经接近我们所能指望的最好结果。
-
-```{dot}
-//| label: fig-independent
-//| fig-cap: "独立集示意：高亮的四个结点两两不相邻，构成一个大小为 4 的独立集。"
-//| fig-width: 5.2
-
-graph ind {
-  graph [
-    layout=neato,
-    bgcolor="transparent",
-    fontname="Microsoft YaHei",
-    overlap=false,
-    pad="0.2"
-  ];
-  node [
-    shape=circle,
-    style=filled,
-    fillcolor="#E8F1F8",
-    color="#1F4E79",
-    fontname="Microsoft YaHei",
-    fontsize=12,
-    width="0.42",
-    height="0.42"
-  ];
-  edge [color="#94A3B8", penwidth=1.3];
-
-  n1 [label="1", pos="0,1!", fillcolor="#99F6E4", color="#0F766E"];
-  n2 [label="2", pos="1,2!"];
-  n3 [label="3", pos="2,1!"];
-  n4 [label="4", pos="1,0!", fillcolor="#99F6E4", color="#0F766E"];
-  n5 [label="5", pos="2.8,2!", fillcolor="#99F6E4", color="#0F766E"];
-  n6 [label="6", pos="2.8,0!", fillcolor="#99F6E4", color="#0F766E"];
-  n7 [label="7", pos="3.8,1!"];
-
-  n1 -- n2;
-  n2 -- n3;
-  n3 -- n4;
-  n4 -- n1;
-  n2 -- n5;
-  n3 -- n7;
-  n5 -- n7;
-  n6 -- n7;
-  n4 -- n6;
-}
-```
-
-有一件「好消息」值得单独记住：若有人声称「这张千点图里有一个大小为 100 的独立集」，验证很容易——把那 100 个点圈出来，检查它们之间没有边即可。**验证**与**寻找**难度悬殊，正是理解 NP 完全性的起点。
-
-## 竞争选址
-
-第五个问题把独立集嵌进两人交替落子的博弈。设想两家连锁咖啡店轮流在 $n$ 个区域开门店：先手 $P_1$，后手 $P_2$。每个区域 $i$ 有收益 $b_i$；某些区域相邻，区划法规禁止相邻（以及同一）区域各开一家——因此所有已选位置始终必须构成独立集。后手有一个目标阈值 $B$。问：是否存在后手策略，使得无论先手怎么下，后手拿到的收益总和至少为 $B$？
-
-这就是**竞争设施选址**。即便在很小的图上，判断后手是否有必胜策略，也往往要做「若先手走这里，后手就走那里……」的分支讨论；不仅难算，甚至难以给出一段短证明来说服别人「后手确实有策略」。这与独立集形成对照：独立集虽然难求，但候选解容易核验；这里连「短证书」都不一定存在。书中把它归入 **PSPACE 完全**问题——在复杂度理论中，这类问题被猜想严格难于 NP 完全问题，并大量出现在博弈与规划设定里，也与人工智能中的对抗搜索同源。
 
 ## 这一节真正要带走的东西
 
-把五个问题并排放在一起，目的不是现在就解完它们，而是建立一张难度地图：
+| 问题 | 你在图上看到的东西 | 典型手法 | 书中位置 |
+|------|-------------------|----------|----------|
+| 区间调度 | 时间轴上的线段，互不重叠 | 按结束时间贪心 | 第 4 章 |
+| 带权区间调度 | 线段带收益，最优未必最多段 | 动态规划 | 第 6 章 |
+| 二分图最大匹配 | 左右两点集，粗线配对尽量多 | 增广、网络流 | 第 7 章 |
+| 最大独立集 | 选出彼此无边的点 | NP 完全 | 第 8 章 |
+| 竞争选址 | 带收益的冲突图上两人轮流占点 | PSPACE 完全 | 第 9 章 |
 
-| 问题 | 典型手法 | 在书中的位置感 |
-|------|----------|----------------|
-| 区间调度 | 按结束时间贪心 | 第 4 章贪心 |
-| 带权区间调度 | 动态规划 | 第 6 章 |
-| 二分图最大匹配 | 增广、网络流 | 第 7 章 |
-| 最大独立集 | NP 完全 | 第 8 章 |
-| 竞争选址 | PSPACE 完全 | 第 9 章 |
-
-题面只改一个参数——例如区间是否带权、匹配是否带偏好、选择是否变成两人轮流——计算结构就可能跨进另一个世界。后面各章，几乎都可以看成沿着这张地图往下走。
+题面只改一个参数——区间是否带权、匹配是否带偏好、选择是否变成两人轮流——计算结构就可能跨进另一个世界。后面各章，几乎都可以看成沿着这张地图往下走。
 
 出处：Jon Kleinberg，Éva Tardos，《Algorithm Design》第 1.2 节。
