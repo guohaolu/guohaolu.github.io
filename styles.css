@@ -206,6 +206,11 @@ header.headroom--unpinned {
   }
 }
 
+/* Listing pages: navbar already names the section — drop the page title block */
+body:has(.quarto-listing) #title-block-header {
+  display: none !important;
+}
+
 body:has(.quarto-listing) .quarto-title-meta {
   display: none;
 }
@@ -214,7 +219,7 @@ body:has(.quarto-listing) main.content > p:first-of-type {
   color: var(--muted);
   font-size: 0.95rem;
   max-width: 40rem;
-  margin-top: 0.35rem;
+  margin-top: 0.15rem;
   margin-bottom: 1.1rem;
 }
 
