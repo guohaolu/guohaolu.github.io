@@ -1,6 +1,16 @@
 ---
 title: "《算法设计》研读"
-page-layout: article
+listing:
+  contents:
+    - "*/index.qmd"
+  sort: "date desc"
+  type: default
+  categories: true
+  filter-ui: false
+  fields: [title, description, categories, date]
+  date-format: "YYYY-MM-DD"
+page-layout: full
+title-block-style: none
 ---
 
 Jon Kleinberg 与 Éva Tardos《Algorithm Design》的研读笔记。按书中的设计方法整理定义、证明与应用，并对照 Kevin Wayne 的官方讲义。
