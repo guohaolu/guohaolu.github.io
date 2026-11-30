@@ -50,7 +50,7 @@ $env:Path = "C:\Program Files\Graphviz\bin;" + $env:Path
 quarto preview
 ```
 
-- 用户明确要求时才 `git commit` / `git push`。
+- **每次改完代码后必须执行 `git commit` 与 `git push`**（含文章、样式、配置等本仓库改动）。不要等用户再提醒；提交说明写清为什么改，推送到当前分支的远程跟踪分支。
 
 ## 自检清单
 
